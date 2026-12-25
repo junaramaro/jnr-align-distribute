@@ -172,15 +172,18 @@ module JNR
         check('guard skips', act(model, 'align', 2, 'lo'), [1, 1])
         check('guard allows other ways', act(model, 'align', 0, 'lo')[1], 0)
         e.set_attribute('JNR_Railing', 'spec', '{"source":{"kind":"stair"}}')
+        check('railing whose stair is gone may move', Guards.reason(e, X_AXIS), nil)
+        e.set_attribute('JNR_Railing', 'spec', JSON.generate('source' => { 'kind' => 'stair', 'stair' => stand_in(d).persistent_id.to_s, 'self' => e.persistent_id.to_s }))
         check('railing on a stair is refused', Guards.reason(e, X_AXIS).to_s.include?('stair'), true)
         e.set_attribute('JNR_Railing', 'spec', '{"source":{"kind":"path"}}')
         check('free railing may move', Guards.reason(e, X_AXIS), nil)
-        e.set_attribute('JNR_Railing', 'spec', '{"source":{"kind":"stair"}}')
+        e.set_attribute('JNR_Railing', 'spec', JSON.generate('source' => { 'kind' => 'stair', 'stair' => stand_in(d).persistent_id.to_s, 'self' => e.persistent_id.to_s }))
         use(model, d, e, f)
         check('railing does not count beside its stair', act(model, 'space', 0, 'exact')[1], 0)
         use(model, e)
         refuses('railing alone') { act(model, 'align', 0, 'lo') }
         e.delete_attribute('JNR_Railing')
+        d.delete_attribute('JNR_Stair')
         e.set_attribute('SiteSurveyTools', 'owner_pid', 5)
         check('contours follow their ground', Guards.independent([d, e]), [d])
         e.delete_attribute('SiteSurveyTools')
@@ -192,6 +195,156 @@ module JNR
       ensure
         AlignDistribute.remove_guard('self-test')
         AlignDistribute.remove_guard('self-test broken')
+      end
+
+      def stand_in(group)
+        group.set_attribute('JNR_Stair', 'host', '{}')
+        group
+      end
+
+      # Real stairs, ramps and railings. They are drawn in steps of their own, so this leaves objects
+      # behind. Only for a throwaway file: JNR::AlignDistribute::Tests.run_stairs
+      def run_stairs
+        model = Sketchup.active_model
+        return puts('JNR Stair and JNR Railing are not both loaded.') unless Drawn.stairs? && Drawn.railings?
+        return puts('Open a file with "test" in its name first. This leaves objects behind.') unless model.title =~ /test/i
+        @passed = 0
+        @failed = []
+        begin
+          turned = Geom::Transformation.translation([300, 50, 20]) * Geom::Transformation.rotation(ORIGIN, Z_AXIS, 30.degrees)
+          straight = stair(model, 'stair', [[17, 0.0]], turned)
+          stair_parts(model, straight)
+          corner = stair(model, 'stair', [[9, 0.0], [9, 90.0]], Geom::Transformation.translation([900, 0, 0]))
+          corner_parts(model, corner)
+          ramp_parts(model, stair(model, 'ramp', [[60, 0.0]], Geom::Transformation.translation([1500, 0, 0]), 500.0))
+          railing_parts(model, stair(model, 'stair', [[17, 0.0]], Geom::Transformation.translation([0, 900, 0])))
+        rescue StandardError => e
+          @failed << "stopped by #{e.class}: #{e.message} (#{e.backtrace.first(3)})"
+        end
+        puts "#{@passed} passed, #{@failed.length} failed", @failed
+        @failed.empty?
+      end
+
+      def stair(model, form, runs, place, height = 3000.0)
+        types = JNRStair::Store.types(model)
+        name = types.keys.find { |k| types[k]['form'] == form }
+        spec = { 'type' => name, 'height' => height, 'align' => 'center', 'width' => 0.0, 'going' => 0.0, 'complete' => true,
+                 'runs' => runs.map { |n, turn| { 'n' => n, 'turn' => turn } } }
+        JNRStair::Builder.operation(model, 'Test stair') do
+          JNRStair::Store.save_types(model, types)
+          JNRStair::Builder.create(model, spec, types[name], place)
+        end
+      end
+
+      # A part of an object, as picked near a point given in mm in its own axes.
+      def part_near(model, group, label, at)
+        owner = Drawn.owner_of(model, group, false)
+        place = owner.world(at)
+        found = Drawn.parts(model, [group], nil, place).find { |q| q.label == label }
+        @failed << "no #{label}" unless found
+        found
+      end
+
+      # Something to line up with: a plane this far from the part, in inches.
+      def beside(part, inches)
+        Faces::Spot.new(:face, part.point.offset(part.dir, inches), part.dir, [], nil, [], nil, Geom::Transformation.new)
+      end
+
+      # Brings it in line, then measures again: the same part must now lie in the reference.
+      def pull(model, group, label, at, inches)
+        part = part_near(model, group, label, at)
+        plane = beside(part, inches)
+        why = part.problem(plane)
+        return why if why
+        text = part.text(plane)
+        check("#{label} has a preview", part.lines(plane).length > 1, true)
+        part.apply(plane)
+        owner = Drawn.owner_of(model, group, false)
+        near = owner.local(part.point.offset(part.dir, inches))
+        again = part_near(model, group, label, near)
+        check("#{label} is in line", Commands.dot(again.point - plane.point, plane.dir).abs < 0.002, true)
+        text
+      end
+
+      def corners(group)
+        group.entities.grep(Sketchup::Group).flat_map { |g| g.entities.grep(Sketchup::Edge).flat_map(&:vertices).uniq.map { |v| v.position.transform(group.transformation * g.transformation) } }
+      end
+
+      def reach_of(group, way)
+        corners(group).map { |p| Commands.dot(p, way) }.minmax
+      end
+
+      def stair_parts(model, group)
+        along = group.transformation.xaxis
+        across = group.transformation.yaxis
+        before = [reach_of(group, across), reach_of(group, along)]
+        pull(model, group, 'Stair width', [1000, 500, 500], 6.0)
+        check('width: one side moves, the other stays', reach_of(group, across), [before[0][0], before[0][1] + 6])
+        check('width: length stays', reach_of(group, along), before[1])
+        pull(model, group, 'Stair width', [1000, -500, 500], -4.0)
+        check('width: the other side moves out', reach_of(group, across), [before[0][0] - 4, before[0][1] + 6])
+        pull(model, group, 'Stair end', [4400, 0, 2900], 10.0)
+        check('end: the start stays', reach_of(group, along), [before[1][0], before[1][1] + 10])
+        pull(model, group, 'Stair start', [0, 0, 0], 5.0)
+        check('start: the end stays', [reach_of(group, along)[1]], [before[1][1] + 10])
+        low = Drawn.heights(group)
+        text = pull(model, group, 'Stair top', [4400, 0, 2900], 8.0)
+        check('top: height changes', Drawn.heights(group), [low[0], low[1] + 8])
+        check('top tells the risers', text.include?('risers'), true)
+        pull(model, group, 'Stair bottom', [0, 0, 0], -7.0)
+        check('bottom: the top stays', Drawn.heights(group), [low[0] - 7, low[1] + 8])
+        check('too narrow is refused', pull(model, group, 'Stair width', [1000, 600, 500], -60.0).include?('can be'), true)
+        check('too low is refused', pull(model, group, 'Stair top', [4400, 0, 3000], -500.0).include?('at least'), true)
+        top = Drawn.heights(group)[1]
+        check('stairs line up by their floors', Extents.new.range(group, Z_AXIS)[1], top)
+        before = [group.transformation.to_a, Guards.read(group, 'JNR_Stair', 'spec')['height']]
+        pull(model, group, 'Stair bottom', [0, 0, 0], -3.0)
+        Sketchup.undo
+        check('one undo takes it back', [group.transformation.to_a, Guards.read(group, 'JNR_Stair', 'spec')['height']], before)
+        group.locked = true
+        check('locked stair is refused', pull(model, group, 'Stair top', [4400, 0, 3000], 5.0).include?('locked'), true)
+        group.locked = false
+      end
+
+      def corner_parts(model, group)
+        first = lambda { group.entities.grep(Sketchup::Group).find { |g| g.name == 'Run 1' } }
+        spots = JSON.parse(group.get_attribute('JNR_Stair', 'host'))['runs'][1]
+        mid = spots['start']
+        pull(model, group, 'Stair width', [mid[0] + 550, mid[1] + 1000, spots['z'] + 300], 5.0)
+        check('turned stair is whole', first.call && first.call.valid?, true)
+        far = JSON.parse(group.get_attribute('JNR_Stair', 'host'))['runs'][1]
+        pull(model, group, 'Stair end', [far['start'][0], far['start'][1] + 2240, 3000], 6.0)
+        check('turned start is refused', pull(model, group, 'Stair start', [0, 0, 0], 5.0).include?('turns'), true)
+        pull(model, group, 'Stair top', [far['start'][0], far['start'][1] + 2240, 3000], 4.0)
+      end
+
+      def ramp_parts(model, group)
+        pull(model, group, 'Ramp width', [1000, 700, 100], 6.0)
+        pull(model, group, 'Ramp top', [6000, 0, 500], 2.0)
+        length = JSON.parse(group.get_attribute('JNR_Stair', 'host'))['runs'][0]['left'][1][0]
+        check('ramp length is refused', pull(model, group, 'Ramp end', [length, 0, 550], 6.0).include?('slope'), true)
+      end
+
+      def railing_parts(model, group)
+        JNRRailing.add_to_stair(model, group, %w[left right])
+        rails = JNRRailing::Store.railings(model).last(2)
+        place = group.transformation.to_a
+        rails.each do |rail|
+          side = JNRRailing::Store.spec(rail)['source']['side'] == 'left' ? 540 : -540
+          check('a railing on a stair is adjusted first', part_near(model, rail, 'Railing side', [2000, side, 2000]).first?, true)
+          pull(model, rail, 'Railing side', [2000, side, 2000], 2.0)
+          pull(model, rail, 'Railing end', [4480, side, 3400], 5.0)
+          pull(model, rail, 'Railing end', [0, side, 600], 5.0)
+        end
+        check('the stair stayed', group.transformation.to_a, place)
+        line = JNRRailing.add_on_line(model, [[0, 1200, 0], [100, 1200, 0], [100, 1300, 0]].map { |q| Geom::Point3d.new(*q) }, false)
+        check('a free railing moves whole first', part_near(model, line, 'Railing side', [1200, 0, 500]).first?, false)
+        pull(model, line, 'Railing side', [1200, 0, 500], 3.0)
+        pull(model, line, 'Railing height', [1200, 0, 900], 2.0)
+        pull(model, line, 'Railing end', [0, 0, 500], -4.0)
+        pull(model, line, 'Railing end', [2540, 2540, 500], -4.0)
+        check('too far is refused', pull(model, line, 'Railing side', [1200, 0, 500], 200.0).include?('limit'), true)
+        check('nothing left is refused', pull(model, line, 'Railing end', [2540, 2540, 500], -900.0).is_a?(String), true)
       end
 
       # Real objects of the other JNR extensions, when they are installed.

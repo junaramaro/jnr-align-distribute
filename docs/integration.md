@@ -77,7 +77,8 @@ flowchart TD
 
 | Object | What happens |
 |---|---|
-| JNR Railing on a stair | The stair moves, and its railings follow |
+| JNR Stair, open or with Tab | Its width, height or step depth changes |
+| JNR Railing on a stair | Its offsets or end change. With Tab or on the wheel the stair moves, and its railings follow |
 | Site Survey Tools contours | The toposolid moves, and its contours follow |
 | Property lines, toposolids | Move, but are never turned, to keep their bearings |
 | JNRAMRSU doors and windows | Slide within their wall |

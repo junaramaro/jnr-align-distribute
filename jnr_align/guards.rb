@@ -65,7 +65,9 @@ module JNR
       # Objects that follow another one, when that one can not be moved in their place.
       def host_reason(entity)
         source = read(entity, RAILING, 'spec')['source']
-        return 'follows its stair. Move the stair instead.' if source.is_a?(Hash) && source['kind'] == 'stair'
+        # Once its stair is deleted, a railing is on its own.
+        on_stair = source.is_a?(Hash) && source['kind'] == 'stair' && Partners.stair_of(entity)
+        return 'follows its stair. Move the stair instead.' if on_stair
         return 'follows its toposolid. Move the toposolid instead.' if entity.get_attribute(SURVEY, 'owner_pid')
         return 'belongs to its wall. Close the wall group and click it there.' if entity.get_attribute(BIM, 'opening')
         return 'follows its walls. Move the walls instead.' if read(entity, BIM, 'element')['category'] == 'Room'

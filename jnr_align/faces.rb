@@ -6,7 +6,7 @@ module JNR
     class Faces
       # kind is :face (dir is the normal), :edge (dir runs along it) or :point. All in world space.
       # object is what moves as a whole, nil for loose geometry. path holds every group around leaf.
-      Spot = Struct.new(:kind, :point, :dir, :outline, :object, :path, :leaf, :place, :label, :opening)
+      Spot = Struct.new(:kind, :point, :dir, :outline, :object, :path, :leaf, :place, :label, :opening, :part)
       # by is the whole movement. angle is its turn in degrees, usually 0.
       # corners is how far each corner of an extended face goes, problem is why it can't be.
       Move = Struct.new(:by, :vector, :angle, :corners, :problem)
@@ -218,6 +218,7 @@ module JNR
       def reset
         had = !@reference.nil?
         @reference = @stands = @verdict = nil
+        Drawn::Owner.recent = nil
         had
       end
 
@@ -274,7 +275,7 @@ module JNR
         return '' unless @under && alive?(@under)
         return name(@under) unless @reference
         problem, move = verdict(view, @under)
-        problem || "#{name(@under)}: #{told(move)}"
+        problem || "#{name(@under)}: #{@under.part ? @under.part.text(@reference) : told(move)}"
       end
 
       # [why not, move] for the spot under the mouse, worked out once.
@@ -291,6 +292,11 @@ module JNR
         return [problem, true] if problem
         move = move_for(view, target)
         return ['Already in line.'] if move.angle.zero? && move.vector.length.to_f < Commands::TOLERANCE
+        if target.part
+          text = target.part.text(@reference)
+          return ['Nothing was changed.'] if target.part.apply(@reference) == false
+          return ["#{target.label}: #{text}."]
+        end
         if target.opening
           called = target.opening.name
           Commands.in_one_step(view.model, 'Align') { target.opening.slide(move.vector) }
@@ -314,6 +320,7 @@ module JNR
 
       # Why this target can't be aligned, or nil if it can.
       def refusal(view, target)
+        return target.part.problem(@reference) if target.part
         move = move_for(view, target)
         return 'Two points can not line up. Use a line or face for one of them.' if [@reference, target].all? { |s| s.kind == :point }
         return 'It can not be made parallel to the reference without tilting it.' unless move
@@ -347,7 +354,7 @@ module JNR
         return 'That is outside the group you are editing.' unless target.leaf.parent == model.active_entities.parent
         return 'That is the reference itself.' if target.leaf == @reference.leaf
         maker = target.path.map { |e| drawn_by(e) }.compact.first
-        return "That is drawn by #{maker}, which would undo the change. Use its own tools." if maker
+        return "That is drawn by #{maker}, which would undo the change. Press Tab to see what can be changed here." if maker
         locked = target.path.find { |e| e.respond_to?(:locked?) && e.locked? }
         return "#{Commands.entity_name(locked)} is locked." if locked
         return move.problem if move.problem
@@ -441,6 +448,11 @@ module JNR
       end
 
       def move_for(view, target)
+        if target.part
+          return nil if target.part.problem(@reference)
+          vector = target.part.vector(@reference)
+          return Move.new(Geom::Transformation.translation(vector), vector, 0.0)
+        end
         flat = flat_view(view)
         vector = self.class.move_between(@reference, target, flat)
         return Move.new(Geom::Transformation.translation(vector), vector, 0.0) if vector
@@ -468,6 +480,7 @@ module JNR
 
       def name(spot)
         return spot.label if spot.label
+        return "Whole #{Commands.entity_name(spot.object)}" if spot.object && !spot.path.include?(spot.object)
         case spot.leaf
         when Sketchup::Face then 'Face'
         when Sketchup::Vertex then 'Endpoint'
@@ -499,6 +512,8 @@ module JNR
       # what was meant. After clicking a center, the same center of the next object comes first.
       def first_choice
         return @spots.first unless @reference
+        part = @spots.find { |s| s.part && s.part.first? && s.part.suits?(@reference) }
+        return part if part
         fitting = @spots.select { |s| self.class.fits?(@reference, s) }
         center = fitting.find(&:label) if @reference.label
         center || fitting.find { |s| s.kind != :point && !s.label } || @spots.first
@@ -517,8 +532,18 @@ module JNR
         found = [shown, face, *(shown ? shown.faces - [face] : [])].compact.map { |leaf| spot_in(view.model, leaf, place, path) }.compact
         spots += found
         spots += middles(found, shown, face)
+        spots += drawn_parts(view.model, found, path)
         spots << spot_in(view.model, ends, place, path) if shown && ends
         spots.compact
+      end
+
+      # Width, height and ends of a stair, ramp or railing, for Tab or in an open one.
+      def drawn_parts(model, found, path)
+        clicked = found.find { |s| s.kind == :face } || found.first
+        parents = path.select { |e| Commands.movable?(e) }
+        Drawn.parts(model, parents, clicked, @input.position).map do |part|
+          Spot.new(:face, part.point, part.dir, part.outline, part.entity, parents, clicked && clicked.leaf, @input.transformation, part.label, nil, part)
+        end
       end
 
       # The centers of an object, those that suit the reference or the face under the mouse first.
@@ -592,7 +617,9 @@ module JNR
       def draw_result(view, target, move)
         view.line_width = 2
         view.drawing_color = 'orange'
-        if target.opening
+        if target.part
+          view.draw(GL_LINES, target.part.lines(@reference))
+        elsif target.opening
           outline(view, target.kind, target.outline.map { |p| p.transform(move.by) }, 'orange')
         elsif target.object
           view.draw(GL_LINES, Pick.box_lines(target.object).map { |p| p.transform(move.by) })

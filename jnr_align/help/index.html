@@ -37,6 +37,7 @@ b.red, b.green, b.blue { font-weight: 600; }
 <a href="#start">Quick start</a>
 <a href="#faces">Align faces and lines</a>
 <a href="#loose">Exploded faces</a>
+<a href="#stairs">Stairs and railings</a>
 <a href="#wheel">The wheel</a>
 <a href="#distribute">Distribute</a>
 <a href="#keys">Keys and mouse</a>
@@ -105,6 +106,21 @@ b.red, b.green, b.blue { font-weight: 600; }
 <li>the angle is shallow, because corners can end up far away</li>
 <li>the reference is loose too, because the two can join where they meet</li>
 <li>a side is round or has a texture, because it may need fixing afterwards</li>
+</ul>
+
+<h2 id="stairs">Stairs, ramps and railings</h2>
+<p>These come from JNR Stair and JNR Railing, which draw them from settings. Align changes the setting for you, and the object is drawn again. Railings follow their stair, and one Undo takes it all back.</p>
+<table>
+<tr><th>What you click</th><th>What happens</th></tr>
+<tr><td>A stair or ramp</td><td>It moves whole. Press <kbd>Tab</kbd> for its width, top or bottom, and start or end.</td></tr>
+<tr><td>A stair or ramp you have opened</td><td>Its width, height or step depth changes right away. The opposite side stays.</td></tr>
+<tr><td>A railing on a stair</td><td>Its side offset, height or end changes and the stair stays. Press <kbd>Tab</kbd> to move the whole stair.</td></tr>
+<tr><td>A railing on its own</td><td>It moves whole. Press <kbd>Tab</kbd> for its side, height or end.</td></tr>
+</table>
+<ul>
+<li>The <b>top</b> of a stair is the floor it leads to, one riser above its last step.</li>
+<li>A ramp gets its length from its slope, so change its height or its type instead.</li>
+<li>After you change one part of a stair, more clicks keep changing that stair until you press <kbd>Esc</kbd>.</li>
 </ul>
 
 <h2 id="wheel">The wheel</h2>

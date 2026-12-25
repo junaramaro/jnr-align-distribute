@@ -109,6 +109,9 @@ module JNR
       def range(entity, direction)
         # Loose shapes have no origin of their own.
         return points_range(entity.points, direction.to_a.map(&:to_f)) if entity.is_a?(Shape)
+        if @measure != 'origin' && Commands.dot(direction, Z_AXIS).abs > 0.999999 && (floors = Drawn.heights(entity))
+          return direction.z > 0 ? floors : floors.map(&:-@).reverse
+        end
         if @measure == 'origin' && entity.respond_to?(:transformation)
           at = Commands.dot(entity.transformation.origin, direction)
           return [at, at]

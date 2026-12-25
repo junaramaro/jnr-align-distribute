@@ -106,7 +106,7 @@ it. Zero makes objects touch, and a negative length overlaps them.
 
 ## Install
 
-1. Download `dist/jnr_align_1.8.1.rbz`.
+1. Download `dist/jnr_align_1.9.0.rbz`.
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
@@ -133,8 +133,19 @@ Needs SketchUp 2020 or newer.
 - Tested in SketchUp Pro 2020 on Windows. Version 1.7.0 also passed in 2024. Mac is
   untested so far.
 
-It also works with JNR Stair, JNR Railing, Site Survey Tools and JNRAMRSU. A railing
-brings its stair along, for example, and a door slides within its wall.
+It also works with JNR Stair, JNR Railing, Site Survey Tools and JNRAMRSU. For example, a
+door slides within its wall. Stairs, ramps and railings are drawn from settings, so Align
+changes the setting and lets their own extension draw them again:
+
+```mermaid
+flowchart LR
+  A[Click a stair, ramp<br/>or railing] --> B{What is it?}
+  B -- closed stair or ramp --> C[Moves whole]
+  C -- Tab --> D[Width, top or bottom,<br/>start or end]
+  B -- open stair or ramp --> D
+  B -- railing on a stair --> E[Side, height or end]
+  E -- Tab --> C
+```
 
 ## For developers
 
@@ -144,7 +155,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 153 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # 154 checks, removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.
