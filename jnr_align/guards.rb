@@ -32,6 +32,7 @@ module JNR
       end
 
       def reason(entity, vector)
+        return loose_reason(entity) if entity.is_a?(Shape)
         return 'is locked.' if entity.respond_to?(:locked?) && entity.locked?
         why = partner?(entity) ? host_reason(entity) || bim(entity, vector) : nil
         return why if why
@@ -43,6 +44,20 @@ module JNR
             # A fault in another extension must not stop this one.
             puts "JNR Align & Distribute: guard #{id}: #{e.message}"
           end
+        end
+        nil
+      end
+
+      # Loose faces inside an open group that another extension draws again from its own settings.
+      def loose_reason(shape)
+        maker = (shape.model.active_path || []).map { |e| drawn_by(e) }.compact.first
+        maker && "is drawn by #{maker}, which would undo the change."
+      end
+
+      def drawn_by(entity)
+        [entity, entity.respond_to?(:definition) ? entity.definition : nil].compact.each do |e|
+          found = (e.attribute_dictionaries || []).map(&:name).find { |n| Faces::DRAWN_BY.key?(n) }
+          return Faces::DRAWN_BY[found] if found
         end
         nil
       end

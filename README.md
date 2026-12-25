@@ -11,8 +11,8 @@ Revit, with a small wheel for lining up sides and centers and for even spacing.
   centers.
 - **Distribute** spaces objects evenly, or by a gap you type.
 - **You see it first.** An orange outline shows where things will land before you click.
-- **Groups and components move whole.** Loose faces and lines stretch, like pulling
-  the end of a wall.
+- **Groups and components move whole.** Loose faces and lines stretch what they are
+  joined to, like pulling the end of a wall.
 - **One Undo** reverses each step.
 
 There are two toolbar buttons. If you don't see them, turn on
@@ -82,7 +82,7 @@ it. Zero makes objects touch, and a negative length overlaps them.
 
 ## Install
 
-1. Download `dist/jnr_align_1.6.0.rbz`.
+1. Download `dist/jnr_align_1.7.0.rbz`.
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
@@ -95,8 +95,11 @@ Needs SketchUp 2020 or newer.
 ## Good to know
 
 - Rotated objects are measured by their real edges, not by the box around them.
-- Only groups, components and images can be selected for the wheel and for Distribute.
-  Loose faces and lines work with **Faces and lines**.
+- Every command also works on loose (exploded) faces and lines. Loose pieces that touch
+  count as one object. Select a whole loose shape and it moves whole. Select one face of it
+  and the shape stretches. In the wheel and Distribute, double-click a loose face to take
+  its whole shape.
+- Loose faces and lines are never turned. Group them first if they have to be.
 - To stretch a face inside a group, open the group first.
 - Locked objects stay where they are, and you are told why.
 - A move that would flatten a shape or turn it inside out is refused.
@@ -117,7 +120,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 104 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # 131 checks, removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.

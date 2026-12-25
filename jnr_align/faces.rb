@@ -355,25 +355,12 @@ module JNR
         leaf = target.leaf
         return false unless leaf.is_a?(Sketchup::Vertex) || leaf.respond_to?(:vertices)
         moving = leaf.is_a?(Sketchup::Vertex) ? [leaf] : leaf.vertices
-        own = moving.each_with_object({}) { |v, all| all[v] = true }
         step = move.vector.transform(target.place.inverse)
-        moving.any? do |corner|
-          corner.edges.any? do |edge|
-            other = edge.other_vertex(corner)
-            next false if own[other]
-            before = other.position - corner.position
-            after = other.position - corner.position.offset(step)
-            after.length.to_f < 0.001 || Commands.dot(before, after) < 0
-          end
-        end
+        Shape.crushed?(moving, moving.each_with_object({}) { |v, all| all[v] = step })
       end
 
       def drawn_by(entity)
-        [entity, entity.respond_to?(:definition) ? entity.definition : nil].compact.each do |e|
-          found = (e.attribute_dictionaries || []).map(&:name).find { |n| DRAWN_BY.key?(n) }
-          return DRAWN_BY[found] if found
-        end
-        nil
+        Guards.drawn_by(entity)
       end
 
       # One undo step. False if the face or line did not survive, and then nothing changed.

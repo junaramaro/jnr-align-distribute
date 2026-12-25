@@ -57,6 +57,7 @@ module JNR
 
       def entity_name(entity)
         return 'Image' if entity.is_a?(Sketchup::Image)
+        return entity.name if entity.is_a?(Shape)
         return entity.name unless entity.name.to_s.empty?
         entity.is_a?(Sketchup::Group) ? 'Unnamed group' : entity.definition.name
       end
@@ -89,13 +90,15 @@ module JNR
 
       # One undo step. If anything fails, everything goes back.
       def commit(model, name, moves)
+        loose = moves.map(&:first).select { |e| e.is_a?(Shape) }
         glued = moves.map(&:first).select { |e| glued?(e) }
         in_one_step(model, name) do
           # Moving whole objects does not change what was measured inside them.
           Extents.keep = !apply(model, moves)
         end
         lost = glued.count { |e| !glued?(e) }
-        lost.zero? ? '' : " #{count(lost, 'object')} came unglued from its face."
+        note = loose.all?(&:valid?) ? '' : ' Loose shapes that touch are now joined.'
+        lost.zero? ? note : "#{note} #{count(lost, 'object')} came unglued from its face."
       ensure
         Extents.keep = false
       end
@@ -113,10 +116,12 @@ module JNR
         entity.valid? && entity.respond_to?(:glued_to) && !entity.glued_to.nil?
       end
 
-      # True if an extension had to rebuild something.
+      # True if something changed shape, or an extension had to rebuild something.
       def apply(model, moves)
-        rebuilt = false
-        moves.each do |entity, move|
+        loose, whole = moves.partition { |e, _| e.is_a?(Shape) }
+        rebuilt = loose.any?
+        Shape.move(model.active_entities, loose) if rebuilt
+        whole.each do |entity, move|
           move = Geom::Transformation.translation(move) if move.is_a?(Geom::Vector3d)
           was = entity.respond_to?(:transformation) ? entity.transformation : nil
           model.active_entities.transform_entities(move, entity)
@@ -127,8 +132,9 @@ module JNR
 
       # Works out the moves without touching the model: [[[entity, vector], ...], locked_count, note]
       def plan(model, action, axis, mode, settings = Settings.all, objects = nil)
-        chosen = (objects || model.selection).select { |e| movable?(e) }
-        raise Problem, 'Select some groups or components first.' if chosen.empty?
+        around = key if action == 'align' && settings['reference'] == 'key'
+        chosen = objects ? objects.select { |e| movable?(e) } : Shape.gather(model.selection, around)
+        raise Problem, 'Select some objects, faces or lines first.' if chosen.empty?
         free = Guards.independent(chosen)
         raise Problem, "#{entity_name(chosen[0])} #{Guards.host_reason(chosen[0])}" if free.empty?
         chosen = free
@@ -170,14 +176,22 @@ module JNR
         vectors = []
         moving.each do |i, d|
           vector = Geom::Vector3d.new(direction.x * d, direction.y * d, direction.z * d)
-          why = Guards.reason(i.entity, vector)
+          why = Guards.reason(i.entity, vector) || joined_reason(i.entity, key_object)
           why ? held << [i.entity, why] : vectors << [i.entity, vector]
         end
+        vectors, crushed = Shape.hold_crushed(vectors)
+        held += crushed.map { |e| [e, 'would be flattened or turned inside out.'] }
         if action != 'align' && !held.empty?
           raise Problem, "#{entity_name(held[0][0])} #{held[0][1]} It would have to move, so nothing was changed."
         end
         note = " #{entity_name(held[0][0])} #{held[0][1]}#{note}" unless held.empty?
         [vectors, held.length, note]
+      end
+
+      # A loose shape can not move away from a key it shares corners with.
+      def joined_reason(entity, key_object)
+        return nil unless entity.is_a?(Shape) && key_object.is_a?(Shape)
+        entity.joined?(key_object) ? 'is joined to the key object, so it stays.' : nil
       end
 
       def item(entity, direction, extents)
@@ -223,7 +237,8 @@ module JNR
 
       def need(chosen, minimum, verb)
         return if chosen.length >= minimum
-        raise Problem, "Select at least #{minimum} groups or components to #{verb}."
+        joined = chosen.any? { |e| e.is_a?(Shape) } ? ' Loose faces that touch count as one.' : ''
+        raise Problem, "Select at least #{minimum} objects or loose shapes to #{verb}.#{joined}"
       end
 
       def operation_name(action)

@@ -4,7 +4,7 @@ require 'extensions.rb'
 
 module JNR
   module AlignDistribute
-    VERSION = '1.6.0'.freeze unless const_defined?(:VERSION, false)
+    VERSION = '1.7.0'.freeze unless const_defined?(:VERSION, false)
 
     if Sketchup.version.to_i < 20
       UI.messagebox('JNR Align & Distribute needs SketchUp 2020 or newer, so it was not loaded.')
@@ -12,7 +12,7 @@ module JNR
       dir = __dir__.dup
       dir.force_encoding('UTF-8') if dir.respond_to?(:force_encoding)
       ext = SketchupExtension.new('JNR Align & Distribute', File.join(dir, 'jnr_align', 'main'))
-      ext.description = 'Align, distribute and space groups and components along the red, green and blue axes.'
+      ext.description = 'Align, distribute and space groups, components and loose faces along the red, green and blue axes.'
       ext.version = VERSION
       ext.creator = 'JNR'
       ext.copyright = '2026 JNR'

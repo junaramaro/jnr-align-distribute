@@ -3,7 +3,7 @@ require 'sketchup.rb'
 module JNR
   module AlignDistribute
     DIR = __dir__.dup.force_encoding('UTF-8').freeze unless const_defined?(:DIR, false)
-    %w[engine extents guards partners commands wheel faces watch tools api tests].each { |name| require File.join(DIR, name) }
+    %w[engine extents shapes guards partners commands wheel faces watch tools api tests].each { |name| require File.join(DIR, name) }
 
     module_function
 
@@ -30,10 +30,10 @@ module JNR
       command
     end
 
-    # Shows on anything that can be moved, so on objects of every JNR extension too.
+    # Shows on anything that can be moved, so on objects of every JNR extension and loose faces too.
     def fill_context_menu(menu)
       # Stops at two, so a right-click stays quick with everything selected.
-      count = Sketchup.active_model.selection.lazy.select { |e| Commands.movable?(e) }.first(2).length
+      count = Sketchup.active_model.selection.lazy.select { |e| Commands.movable?(e) || Shape.loose?(e) }.first(2).length
       return if count.zero?
       menu.add_item('Align (JNR)') { start(:align) }
       menu.add_item('Distribute (JNR)') { start(:distribute) } if count > 1

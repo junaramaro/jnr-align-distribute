@@ -15,7 +15,13 @@ module JNR
       class << self
         attr_accessor :watched, :keep
 
+        # Changes whenever what was measured may be out of date.
+        def stamp
+          @stamp ||= 0
+        end
+
         def clear
+          @stamp = stamp + 1
           @parts = {}
         end
 
@@ -47,6 +53,9 @@ module JNR
           queue = entities.map { |e| [e, direction.to_a.map(&:to_f)] }
           until queue.empty?
             entity, vec = queue.pop
+            # Every loose shape is read on its own, which costs more than copies of one object.
+            left -= entity.entities.length * 5 if entity.is_a?(Shape)
+            return false if left < 0
             next unless entity.respond_to?(:definition)
             definition = entity.definition
             local, = local_direction(entity, vec)
@@ -98,6 +107,8 @@ module JNR
 
       # direction: unit Vector3d. Returns [lo, hi] in inches, or nil for an empty object.
       def range(entity, direction)
+        # Loose shapes have no origin of their own.
+        return points_range(entity.points, direction.to_a.map(&:to_f)) if entity.is_a?(Shape)
         if @measure == 'origin' && entity.respond_to?(:transformation)
           at = Commands.dot(entity.transformation.origin, direction)
           return [at, at]

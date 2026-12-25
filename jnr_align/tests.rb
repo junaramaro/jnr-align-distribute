@@ -155,6 +155,7 @@ module JNR
         faces(d)
         measuring(model)
         revit_align(model)
+        loose(model)
         partners(model)
         tools(model, d, e, f)
       end
@@ -386,6 +387,119 @@ module JNR
         check('survey objects are not turned', faces.refusal(view, Faces.spot(side, turned.transformation, turned, [turned])).to_s.include?('bearings'), true)
         cut = root.add_section_plane([[0, 0, 40], [0, 0, 1]])
         check('section plane', [Faces.spot(cut, still, nil, []).point.z.to_f], [40]) if cut
+      end
+
+      # A box of loose faces and lines, as left after exploding a group.
+      def loose_box(entities, x, y, z, size)
+        old = entities.to_a
+        face = entities.add_face([x, y, z], [x + size, y, z], [x + size, y + size, z], [x, y + size, z])
+        face.pushpull(face.normal.z > 0 ? size : -size)
+        entities.to_a - old
+      end
+
+      def side(pieces, way)
+        pieces.grep(Sketchup::Face).find { |f| f.normal.samedirection?(way) }
+      end
+
+      # Selection, key object, origin and all spacings on loose faces and lines.
+      def loose(model)
+        root = model.active_entities
+        { 'reference' => 'selection', 'axes' => 'world', 'measure' => 'geometry' }.each { |k, v| Settings[k] = v }
+        a = loose_box(root, 9000, 0, 0, 10)
+        b = loose_box(root, 9030, 40, 5, 20)
+        c = loose_box(root, 9100, 90, 9, 10)
+        group = box(root, 9200, 0, 0, 10)
+        span = ->(pieces, axis = X_AXIS) { reach(Shape.new(pieces), axis) }
+        check('loose shapes are told apart', Shape.split(a + b + c).map { |g| g.entities.length }, [18, 18, 18])
+        check('faces alone make one shape', Shape.split(a.grep(Sketchup::Face)).length, 1)
+        check('opposite faces are two', Shape.split([side(a, X_AXIS), side(a, X_AXIS.reverse)]).length, 2)
+
+        use(model, *a, *b, *c, group)
+        check('loose shapes move', act(model, 'align', 1, 'lo'), [2, 0])
+        check('loose shapes are aligned and keep their size', [a, b, c].flat_map { |s| span.call(s, Y_AXIS) }, [0, 10, 0, 20, 0, 10])
+        check('nothing is lost', (a + b + c).all?(&:valid?), true)
+        act(model, 'distribute', 0, 'gaps')
+        check('loose shapes get equal gaps', [a, b, c].flat_map { |s| span.call(s) }, [9000, 9010, 9010 + 160 / 3.0, 9030 + 160 / 3.0, 9030 + 320 / 3.0, 9040 + 320 / 3.0])
+        { 'lo' => 0, 'mid' => 0.5, 'hi' => 1 }.each do |mode, part|
+          act(model, 'distribute', 0, mode)
+          at = [a, b, c, [group]].map { |s| span_of(s, part) }
+          check("loose shapes spaced by #{mode}", [at[1] - at[0], at[2] - at[1]], [at[3] - at[2]] * 2)
+        end
+        Settings['gap'] = 7.0
+        act(model, 'space', 0, 'exact')
+        check('loose shapes get an exact gap', [a, b, c].map { |s| span.call(s)[0] }, [9000, 9017, 9044])
+        Settings['reference'] = 'origin'
+        act(model, 'align', 2, 'lo')
+        check('loose shapes drop to the origin', [a, b, c].map { |s| span.call(s, Z_AXIS)[0] }, [0, 0, 0])
+
+        # One face of a shape stretches it, and never flattens it.
+        Settings['reference'] = 'key'
+        Commands.key = group
+        group.transform!(Geom::Transformation.translation([0, 0, 25]))
+        use(model, side(a, Z_AXIS))
+        act(model, 'align', 2, 'hi')
+        # SketchUp replaces the faces beside a stretched one.
+        a = a.find(&:valid?).all_connected
+        check('one loose face stretches its shape', span.call(a, Z_AXIS), [0, 35])
+        use(model, side(b, Z_AXIS.reverse))
+        check('a loose face does not turn its shape inside out', act(model, 'align', 2, 'lo'), [0, 1])
+        Settings['reference'] = 'selection'
+        use(model, side(b, X_AXIS), side(b, X_AXIS.reverse))
+        check('opposite faces do not collapse', [act(model, 'align', 0, 'lo'), span.call(b)], [[0, 1], [9017, 9037]])
+
+        # A loose face or shape as the key.
+        Settings['reference'] = 'key'
+        Commands.key = Shape.new(b)
+        use(model, *a, *b)
+        act(model, 'align', 2, 'hi')
+        check('align to a loose key', [span.call(a, Z_AXIS)[1], span.call(b, Z_AXIS)[1]], [20, 20])
+        Commands.key = Shape.new([side(b, X_AXIS)])
+        use(model, side(b, Y_AXIS))
+        check('joined to the key stays', act(model, 'align', 2, 'mid')[0], 0)
+        use(model, group)
+        act(model, 'align', 0, 'hi')
+        check('group to a loose key', [reach(group)[1]], [9037])
+        Commands.key = nil
+
+        line = root.add_line([9300, 5, 5], [9310, 5, 5])
+        Settings['reference'] = 'origin'
+        use(model, line)
+        act(model, 'align', 1, 'lo')
+        check('a loose line moves', [line.start.position.y.to_f, line.length.to_f], [0, 10])
+        check('names', [Commands.entity_name(Shape.new([line])), Commands.entity_name(Shape.new(a))], ['Loose line', 'Loose shape'])
+        use(model, *a)
+        Settings['reference'] = 'selection'
+        refuses('one loose shape alone') { act(model, 'align', 0, 'lo') }
+        check('extensions only move whole objects', AlignDistribute.align([line, side(a, X_AXIS)], axis: :red, commit: false)[:ok], false)
+        loose_clicks(model, a)
+      end
+
+      def span_of(pieces, part)
+        lo, hi = pieces.length == 1 ? reach(pieces[0]) : reach(Shape.new(pieces))
+        lo + (hi - lo) * part
+      end
+
+      # A double-click takes everything a loose face is joined to, for the selection and for the key.
+      def loose_clicks(model, pieces)
+        tool = AlignTool.new
+        tool.activate
+        tool.choose('selection')
+        face = side(pieces, X_AXIS)
+        use(model)
+        tool.take_whole(model.active_view, face)
+        check('double-click selects the whole shape', model.selection.length, pieces.length)
+        tool.refresh
+        check('it counts as one', tool.chosen.length, 1)
+        tool.choose('key')
+        Commands.key = Shape.new([face])
+        tool.take_whole(model.active_view, face)
+        check('double-click makes the whole shape the key', Commands.key.entities.length, pieces.length)
+        tool.refresh
+        check('the key is not moved', tool.chosen.length, 0)
+        check('preview follows its lines', Pick.box_lines(Shape.new(pieces), X_AXIS).length, 24)
+      ensure
+        Commands.key = nil
+        tool.deactivate(model.active_view)
       end
 
       # Presses every segment and option of both tools through their real event methods.

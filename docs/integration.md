@@ -30,6 +30,8 @@ align.space(groups, axis: :blue, gap: 600.mm)
 | `by` | `:gaps`, `:low`, `:center`, `:high` |
 | `commit` | `false` when you already have an operation open |
 
+Only groups, components and images are moved this way. Loose faces and lines are ignored.
+
 These never raise. They return `{ ok:, moved:, message: }`.
 
 ## Keeping an object from being moved

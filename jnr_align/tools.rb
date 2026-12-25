@@ -1,6 +1,6 @@
 module JNR
   module AlignDistribute
-    # Finds the object under the mouse that belongs to the group being edited.
+    # Finds the object, loose face or loose line under the mouse that belongs to the group being edited.
     module Pick
       EDGES = [0, 1, 1, 3, 3, 2, 2, 0, 4, 5, 5, 7, 7, 6, 6, 4, 0, 4, 1, 5, 2, 6, 3, 7].freeze
       SIDES = [0, 1, 3, 2, 4, 5, 7, 6, 0, 1, 5, 4, 2, 3, 7, 6, 0, 2, 6, 4, 1, 3, 7, 5].freeze
@@ -12,7 +12,7 @@ module JNR
         helper.do_pick(x, y)
         parent = view.model.active_entities.parent
         (0...helper.count).each do |i|
-          found = (helper.path_at(i) || []).find { |e| Commands.movable?(e) && e.parent == parent }
+          found = (helper.path_at(i) || []).find { |e| (Commands.movable?(e) || Shape.loose?(e)) && e.parent == parent }
           return found if found
         end
         nil
@@ -20,12 +20,14 @@ module JNR
 
       # Line pairs around an object, optionally shown moved.
       def box_lines(entity, move = nil)
-        points = corners(entity, EDGES)
+        entity = Shape.new([entity]) if Shape.loose?(entity)
+        points = entity.is_a?(Shape) ? entity.lines : corners(entity, EDGES)
         move ? points.map { |p| p.offset(move) } : points
       end
 
+      # Loose shapes are only outlined: a box around them would show faces that are not there.
       def box_faces(entity)
-        corners(entity, SIDES)
+        entity.is_a?(Shape) ? [] : corners(entity, SIDES)
       end
 
       def corners(entity, order)
@@ -156,7 +158,20 @@ module JNR
 
       # SketchUp sends this instead of a second press, so quick clicks still count.
       def onLButtonDoubleClick(flags, x, y, view)
-        onLButtonDown(flags, x, y, view)
+        found = Pick.object(view, x, y) if @wheel.hit(view, x, y).nil?
+        return onLButtonDown(flags, x, y, view) unless Shape.loose?(found) && whole_shapes?
+        say('')
+        take_whole(view, found)
+        refresh
+      end
+
+      # Whether a double-click on a loose face means everything it is joined to.
+      def whole_shapes?
+        true
+      end
+
+      def take_whole(view, found)
+        view.model.selection.add(found.all_connected)
       end
 
       # A press on the hub that did not drag is a click.
@@ -310,9 +325,14 @@ module JNR
         UI.beep if problem
       end
 
-      # What would really move: hosts for their followers, and only groups, components and images.
+      # What would really move: hosts for their followers, and loose faces and lines as shapes.
       def chosen
-        @chosen ||= Guards.independent(Sketchup.active_model.selection.select { |e| Commands.movable?(e) })
+        @chosen ||= Guards.independent(Shape.gather(Sketchup.active_model.selection, except))
+      end
+
+      # What the selection should not count.
+      def except
+        nil
       end
 
       # Where the focused segment would put things. Worked out once, until something changes.
@@ -403,7 +423,7 @@ module JNR
 
       def selected_text
         count = chosen.length
-        count.zero? ? 'Click objects to select them' : "#{Commands.count(count, 'object')} selected, click to add or remove"
+        count.zero? ? 'Click objects or loose faces to select them, double-click for a whole loose shape' : "#{Commands.count(count, 'object')} selected, click to add or remove"
       end
     end
 
@@ -513,7 +533,24 @@ module JNR
       # The first click names the key object. After that clicks choose what to align to it.
       def pick_key(view, x, y)
         found = Pick.object(view, x, y)
-        Commands.key = found if found
+        return if found.nil?
+        # A loose face that is part of a selected shape stands for that shape.
+        Commands.key = Shape.loose?(found) ? chosen.find { |e| e.is_a?(Shape) && e.entities.include?(found) } || Shape.new([found]) : found
+      end
+
+      def whole_shapes?
+        !faces?
+      end
+
+      # Right after picking a loose key, a double-click makes the whole shape the key.
+      def take_whole(view, found)
+        key = Commands.key if option == 'key' && key_here?
+        return super unless key.is_a?(Shape) && key.entities.include?(found)
+        Commands.key = Shape.new(found.all_connected.select { |e| Shape.loose?(e) })
+      end
+
+      def except
+        Commands.key if option == 'key'
       end
 
       def step_back
@@ -546,7 +583,8 @@ module JNR
       # Tinted as well as outlined, since SketchUp draws its own blue lines on selected objects.
       def draw_key(view)
         view.drawing_color = Sketchup::Color.new(*Wheel::TARGET, 70)
-        view.draw(GL_QUADS, Pick.box_faces(Commands.key))
+        sides = Pick.box_faces(Commands.key)
+        view.draw(GL_QUADS, sides) unless sides.empty?
         outline(view, Commands.key, Sketchup::Color.new(*Wheel::TARGET), 5)
       end
 
