@@ -129,7 +129,8 @@ Needs SketchUp 2020 or newer.
 - For very large objects the preview is skipped, and measuring happens when you click.
 - Every wheel command is also a menu item, so you can give it a keyboard shortcut in
   SketchUp's preferences.
-- Tested in SketchUp Pro 2020 and 2024 on Windows. Mac is untested so far.
+- Tested in SketchUp Pro 2020 on Windows. Version 1.7.0 also passed in 2024. Mac is
+  untested so far.
 
 It also works with JNR Stair, JNR Railing, Site Survey Tools and JNRAMRSU. A railing
 brings its stair along, for example, and a door slides within its wall.
