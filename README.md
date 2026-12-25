@@ -50,6 +50,29 @@ An object that is not parallel to the reference is turned to match. It stays upr
 
 ![A desk at an angle, with an outline showing it turned flush against a wall](docs/images/align-angled.png)
 
+### Loose faces at an angle
+
+A loose (exploded) face or line that is not parallel to the reference is extended to meet
+it, like a wall top meeting a sloped roof. Its corners slide along the sides, so the sides
+stay flat. A loose face joined to nothing is turned instead.
+
+```mermaid
+flowchart TD
+  A[Loose face at an angle] --> B{Joined to anything?}
+  B -- no --> C[Turn it, staying upright]
+  B -- yes --> D{Can every corner slide<br/>without bending a side?}
+  D -- yes --> E[Extend the sides to the reference]
+  D -- no --> F[Leave it and say why]
+```
+
+It is refused when it would bend a face beside it, turn the shape inside out, or when the
+sides run almost along the reference and would hardly ever meet it. Take care when:
+
+- other rooms or walls share its corners, because they are stretched too
+- doors, windows or other groups sit in the sides, because they do not follow
+- the angle is shallow, because corners can end up far away: check the outline first
+- a side has a texture or a round edge, because it may need fixing afterwards
+
 ### The wheel
 
 Press Tab over empty space to change what you align to: faces and lines, the whole
@@ -82,7 +105,7 @@ it. Zero makes objects touch, and a negative length overlaps them.
 
 ## Install
 
-1. Download `dist/jnr_align_1.7.0.rbz`.
+1. Download `dist/jnr_align_1.8.0.rbz`.
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
@@ -99,7 +122,6 @@ Needs SketchUp 2020 or newer.
   count as one object. Select a whole loose shape and it moves whole. Select one face of it
   and the shape stretches. In the wheel and Distribute, double-click a loose face to take
   its whole shape.
-- Loose faces and lines are never turned. Group them first if they have to be.
 - To stretch a face inside a group, open the group first.
 - Locked objects stay where they are, and you are told why.
 - A move that would flatten a shape or turn it inside out is refused.
@@ -120,7 +142,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 131 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # 148 checks, removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.

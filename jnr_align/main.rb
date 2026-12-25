@@ -3,7 +3,7 @@ require 'sketchup.rb'
 module JNR
   module AlignDistribute
     DIR = __dir__.dup.force_encoding('UTF-8').freeze unless const_defined?(:DIR, false)
-    %w[engine extents shapes guards partners commands wheel faces watch tools api tests].each { |name| require File.join(DIR, name) }
+    %w[engine extents shapes guards partners commands wheel extend faces watch tools api tests].each { |name| require File.join(DIR, name) }
 
     module_function
 

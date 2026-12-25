@@ -4,7 +4,7 @@ require 'extensions.rb'
 
 module JNR
   module AlignDistribute
-    VERSION = '1.7.0'.freeze unless const_defined?(:VERSION, false)
+    VERSION = '1.8.0'.freeze unless const_defined?(:VERSION, false)
 
     if Sketchup.version.to_i < 20
       UI.messagebox('JNR Align & Distribute needs SketchUp 2020 or newer, so it was not loaded.')

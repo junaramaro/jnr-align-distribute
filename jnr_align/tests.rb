@@ -471,12 +471,110 @@ module JNR
         Settings['reference'] = 'selection'
         refuses('one loose shape alone') { act(model, 'align', 0, 'lo') }
         check('extensions only move whole objects', AlignDistribute.align([line, side(a, X_AXIS)], axis: :red, commit: false)[:ok], false)
+        loose_turns(model)
         loose_clicks(model, a)
+        loose_hover(model)
+      end
+
+      # A loose face or line at an angle: its corners slide along the sides until they meet the reference.
+      def loose_turns(model)
+        root = model.active_entities
+        view = model.active_view
+        still = Geom::Transformation.new
+        faces = Faces.new
+        slope = Geom::Vector3d.new(-1, 0, 2).normalize
+        roof = Faces::Spot.new(:face, Geom::Point3d.new(9500, 0, 100), slope, [], nil, [], nil, still)
+        line_up = lambda do |leaf|
+          spot = Faces.spot(leaf, still, nil, [])
+          why = faces.refusal(view, spot)
+          why || (faces.send(:extend_loose_now, spot, faces.send(:move_for, view, spot)); nil)
+        end
+        def faces.extend_loose_now(target, move)
+          Extend.apply(target.leaf.parent.entities, target.leaf, move.corners)
+        end
+        heights = ->(face) { face.vertices.map { |v| (v.position.z.to_f - 100 - (v.position.x.to_f - 9500) / 2).abs }.max }
+
+        wall = loose_box(root, 9500, 0, 0, 40)
+        faces.reference = roof
+        check('wall top extends to a slope', line_up.call(side(wall, Z_AXIS)), nil)
+        # SketchUp replaces the faces beside a stretched one.
+        wall = wall.find(&:valid?).all_connected
+        check('it keeps its faces and stays flat', [wall.all?(&:valid?), wall.grep(Sketchup::Face).length, wall.grep(Sketchup::Face).map(&heights).min], [true, 6, 0])
+        check('the foot stays', span_of_box(wall), [9500, 9540, 0, 120])
+
+        # Tapered: every corner slides its own way.
+        four = [[9600, 0], [9640, 0], [9640, 40], [9600, 40]]
+        tip = [[9610, 10], [9630, 10], [9630, 30], [9610, 30]].map { |x, y| Geom::Point3d.new(x, y, 40) }
+        foot = four.map { |x, y| Geom::Point3d.new(x, y, 0) }
+        cap = root.add_face(tip)
+        root.add_face(foot)
+        4.times { |i| root.add_face(foot[i], foot[(i + 1) % 4], tip[(i + 1) % 4], tip[i]) }
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(9620, 20, 30), Geom::Vector3d.new(-0.2, 0, 1).normalize, [], nil, [], nil, still)
+        before = root.grep(Sketchup::Face).length
+        check('tapered shape extends', line_up.call(cap), nil)
+        check('tapered shape is not creased', root.grep(Sketchup::Face).length, before)
+
+        # A round column cut at an angle.
+        old = root.to_a
+        disc = root.add_face(root.add_circle([9720, 0, 0], Z_AXIS, 10, 12))
+        disc.pushpull(disc.normal.z > 0 ? 30 : -30)
+        column = root.to_a - old
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(9720, 0, 50), Geom::Vector3d.new(-0.5, 0, 1).normalize, [], nil, [], nil, still)
+        check('round column extends', line_up.call(side(column, Z_AXIS)), nil)
+        check('round column is not creased', (root.to_a - old).grep(Sketchup::Face).length, 14)
+
+        # What must be refused.
+        block = loose_box(root, 9800, 0, 0, 40)
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(9820, 0, 0), slope, [], nil, [], nil, still)
+        check('not through its own foot', line_up.call(side(block, Z_AXIS)).to_s.include?('inside out'), true)
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(9900, 0, 0), X_AXIS, [], nil, [], nil, still)
+        check('sides that never meet it', line_up.call(side(block, Z_AXIS)), Extend::TOO_FLAT)
+        edge = block.grep(Sketchup::Edge).find { |e| e.start.position.z > 39 && e.end.position.z > 39 && Faces.parallel?(e.line[1].normalize, X_AXIS) }
+        faces.reference = roof
+        check('an edge of a solid would bend it', line_up.call(edge), Extend::BENDS)
+        lid = side(block, Z_AXIS)
+        root.add_line([9820, 0, 40], [9820, 40, 40])
+        check('half of a split face would bend it', [line_up.call(lid)].compact.length, 1)
+
+        # A flat plate: a slanted side extends to a wall.
+        plate = root.add_face([10_000, 0, 0], [10_050, 0, 0], [10_030, 40, 0], [10_000, 40, 0])
+        rim = plate.edges.find { |e| [e.start, e.end].map { |v| v.position.x.to_f.round }.sort == [10_030, 10_050] }
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(10_080, 0, 0), X_AXIS, [], nil, [], nil, still)
+        check('plate side extends', line_up.call(rim), nil)
+        plate = root.grep(Sketchup::Face).find { |f| f.bounds.min.x.to_f.round == 10_000 && f.bounds.max.x.to_f.round == 10_080 }
+        check('plate is square now', plate && [plate.area.to_f], [3200])
+
+        lone = root.add_line([10_200, 0, 0], [10_210, 5, 0])
+        spot = Faces.spot(lone, still, nil, [])
+        check('a lone line turns', [faces.refusal(view, spot), faces.send(:move_for, view, spot).angle.zero?], [nil, false])
+        guide = root.add_cline(Geom::Point3d.new(9800, 0, 0), Geom::Vector3d.new(1, 1, 0))
+        check('guides are not turned', faces.refusal(view, Faces.spot(guide, still, nil, [])).to_s.include?('Guides'), true)
+      end
+
+      def span_of_box(pieces)
+        reach(Shape.new(pieces)) + reach(Shape.new(pieces), Z_AXIS)
       end
 
       def span_of(pieces, part)
         lo, hi = pieces.length == 1 ? reach(pieces[0]) : reach(Shape.new(pieces))
         lo + (hi - lo) * part
+      end
+
+      # Through the real mouse events, at the top of the model, where SketchUp gives no path.
+      def loose_hover(model)
+        view = model.active_view
+        kept = view.camera
+        root = model.active_entities
+        block = loose_box(root, 0, 0, 90_000, 40)
+        view.camera = Sketchup::Camera.new([20, 20, 90_300], [20, 20, 90_040], Y_AXIS)
+        at = view.screen_coords(Geom::Point3d.new(23, 17, 90_040))
+        faces = Faces.new
+        faces.hover(view, at.x.to_f, at.y.to_f)
+        check('a loose face is found under the mouse', faces.current, 'Face')
+        faces.click(view, at.x.to_f, at.y.to_f)
+        check('a loose face can be the reference', !faces.reference.nil? && block.include?(faces.reference.leaf), true)
+      ensure
+        view.camera = kept
       end
 
       # A double-click takes everything a loose face is joined to, for the selection and for the key.

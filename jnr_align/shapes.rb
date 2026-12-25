@@ -75,7 +75,7 @@ module JNR
       def vertices
         return @vertices if @vertices && @stamp == Extents.stamp
         @stamp = Extents.stamp
-        @points = nil
+        @points = @lines = nil
         @vertices = @entities.flat_map(&:vertices).uniq
       end
 
@@ -90,6 +90,11 @@ module JNR
 
       # Its own lines in pairs, or a box around them if there are very many.
       def lines
+        vertices
+        @lines ||= pairs
+      end
+
+      def pairs
         edges = @entities.flat_map { |e| e.is_a?(Sketchup::Face) ? e.edges : [e] }.uniq
         return edges.flat_map { |e| [e.start.position, e.end.position] } if edges.length <= MOST_LINES
         box = @entities.each_with_object(Geom::BoundingBox.new) { |e, all| all.add(e.bounds) }
@@ -108,7 +113,7 @@ module JNR
           corner.edges.any? do |edge|
             other = edge.other_vertex(corner)
             theirs = steps[other]
-            next false if theirs.equal?(step)
+            next false if theirs == step
             before = other.position - corner.position
             after = before - step
             after += theirs if theirs

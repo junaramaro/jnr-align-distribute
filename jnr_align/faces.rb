@@ -2,12 +2,14 @@ module JNR
   module AlignDistribute
     # Works like Align in Revit. Click a reference, then click what should come in line with it.
     # Groups and components move whole. Loose faces, lines and endpoints stretch what they belong to.
+    # At an angle, objects turn, and what a loose face is joined to is extended to meet the reference.
     class Faces
       # kind is :face (dir is the normal), :edge (dir runs along it) or :point. All in world space.
       # object is what moves as a whole, nil for loose geometry. path holds every group around leaf.
       Spot = Struct.new(:kind, :point, :dir, :outline, :object, :path, :leaf, :place, :label, :opening)
       # by is the whole movement. angle is its turn in degrees, usually 0.
-      Move = Struct.new(:by, :vector, :angle)
+      # corners is how far each corner of an extended face goes, problem is why it can't be.
+      Move = Struct.new(:by, :vector, :angle, :corners, :problem)
       PARALLEL = 1.0e-4
       FAR = 1.0e5
 
@@ -298,6 +300,10 @@ module JNR
           note = Commands.commit(view.model, 'Align', [[target.object, move.by]])
           return ["#{Commands.entity_name(target.object)}: #{told(move)}.#{note}"]
         end
+        if move.corners
+          return ['That would crease the shape, so nothing was changed.', true] unless extend_loose(view.model, target, move)
+          return ["#{name(target)}: #{told(move)}."]
+        end
         return ['That would flatten the shape, so nothing was changed.', true] unless move_loose(view.model, target, move)
         ["#{name(target)}: #{told(move)}."]
       rescue StandardError => e
@@ -313,7 +319,6 @@ module JNR
         return 'It can not be made parallel to the reference without tilting it.' unless move
         return refuse_opening(target, move) if target.opening
         return refuse_object(target, move) if target.object
-        return 'Not parallel to the reference. Only groups and components can be turned.' unless move.angle.zero?
         refuse_loose(view.model, target, move)
       end
 
@@ -345,14 +350,64 @@ module JNR
         return "That is drawn by #{maker}, which would undo the change. Use its own tools." if maker
         locked = target.path.find { |e| e.respond_to?(:locked?) && e.locked? }
         return "#{Commands.entity_name(locked)} is locked." if locked
+        return move.problem if move.problem
+        return refuse_turn(target) unless move.angle.zero?
         return 'That would flatten the shape or turn it inside out.' if crushes?(target, move)
         return 'That corner belongs to a face. Click the face or line instead.' if target.leaf.is_a?(Sketchup::Vertex) && target.leaf.faces.any?
         nil
       end
 
+      def refuse_turn(target)
+        return nil if Shape.loose?(target.leaf)
+        'Not parallel to the reference. Guides and section planes are not turned.'
+      end
+
+      # Extends a loose face or line to the reference. False if it did not work out as planned.
+      def extend_loose(model, target, move)
+        parent = target.leaf.parent.entities
+        # Landing on a loose reference joins the two, which changes the number of faces.
+        count = parent.grep(Sketchup::Face).length unless @reference.leaf && @reference.leaf.valid? && @reference.leaf.parent == target.leaf.parent
+        model.start_operation('Align', true)
+        begin
+          Extend.apply(parent, target.leaf, move.corners)
+          if count && parent.grep(Sketchup::Face).length != count
+            model.abort_operation
+            return false
+          end
+          model.commit_operation
+          true
+        rescue StandardError
+          model.abort_operation
+          raise
+        end
+      end
+
+      # The plane that a face or line at an angle is extended to. Through a level line it stands upright.
+      def goal
+        return [@reference.point, @reference.dir] if @reference.kind == :face
+        return nil unless @reference.kind == :edge && @reference.dir.z.to_f.abs < PARALLEL
+        [@reference.point, @reference.dir * Z_AXIS]
+      end
+
+      # Nil if there is nothing to extend.
+      def extension(target)
+        return nil unless target.object.nil? && target.kind != :point && Shape.loose?(target.leaf) && Extend.joined?(target.leaf)
+        point, normal = goal
+        return nil unless point
+        back = target.place.inverse
+        normal = self.class.flat_normal(normal, back)
+        return nil unless normal
+        steps = Extend.steps(target.leaf, point.transform(back), normal)
+        still = Geom::Transformation.new
+        return Move.new(still, Geom::Vector3d.new(0, 0, 0), 0.0, nil, steps) if steps.is_a?(String)
+        far = steps.values.max_by { |s| s.transform(target.place).length.to_f }.transform(target.place)
+        Move.new(still, far, 0.0, steps)
+      end
+
       # The lines that tie a face to the rest of its shape must keep some length and not flip.
       def crushes?(target, move)
         leaf = target.leaf
+        return Shape.crushed?(move.corners.keys, move.corners) if move.corners
         return false unless leaf.is_a?(Sketchup::Vertex) || leaf.respond_to?(:vertices)
         moving = leaf.is_a?(Sketchup::Vertex) ? [leaf] : leaf.vertices
         step = move.vector.transform(target.place.inverse)
@@ -389,6 +444,8 @@ module JNR
         flat = flat_view(view)
         vector = self.class.move_between(@reference, target, flat)
         return Move.new(Geom::Transformation.translation(vector), vector, 0.0) if vector
+        longer = extension(target)
+        return longer if longer
         angle = self.class.turn_between(@reference, target)
         return nil unless angle
         turn = Geom::Transformation.rotation(self.class.middle(target.outline), Z_AXIS, angle)
@@ -404,6 +461,7 @@ module JNR
 
       # Such as "turn 12.5 degrees and move 0.30 m".
       def told(move)
+        return "extend to the reference, up to #{Commands.length_text(move.vector.length)}" if move.corners
         far = "move #{Commands.length_text(move.vector.length)}"
         move.angle.zero? ? far : "turn #{move.angle.abs.round(2)} degrees and #{far}"
       end
@@ -450,7 +508,8 @@ module JNR
       def choices(view, special, path, ends)
         spots = []
         spots << spot_in(view.model, *special) if special
-        return spots.compact if path.empty?
+        # The path is empty for loose faces and lines at the top of the model, so it says nothing here.
+        return spots.compact if @input.face.nil? && @input.edge.nil?
         place = @input.transformation
         edge = @input.edge
         shown = edge if edge && !edge.soft? && !edge.hidden?
@@ -537,6 +596,8 @@ module JNR
           outline(view, target.kind, target.outline.map { |p| p.transform(move.by) }, 'orange')
         elsif target.object
           view.draw(GL_LINES, Pick.box_lines(target.object).map { |p| p.transform(move.by) })
+        elsif move.corners
+          view.draw(GL_LINES, Extend.lines(move.corners).map { |p| p.transform(target.place) })
         else
           outline(view, target.kind, target.outline.map { |p| p.transform(move.by) }, 'orange')
         end
