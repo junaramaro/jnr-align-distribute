@@ -1,0 +1,242 @@
+module JNR
+  module AlignDistribute
+    class Problem < StandardError; end
+
+    # Options shared by the tools and the menu commands, kept between sessions.
+    module Settings
+      SECTION = 'JNR_AlignDistribute'.freeze
+      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0 }.freeze
+      CHOICES = { 'reference' => %w[faces selection key origin], 'spread' => %w[gaps exact lo mid hi],
+                  'axes' => %w[model world key],
+                  'measure' => %w[geometry origin] }.freeze
+
+      def self.[](name)
+        (@values ||= {}).key?(name) ? @values[name] : @values[name] = stored(name)
+      end
+
+      def self.stored(name)
+        value = Sketchup.read_default(SECTION, name, DEFAULTS[name])
+        return (value.is_a?(Numeric) && value.to_f.finite? ? value.to_f : 0.0) if name == 'gap'
+        CHOICES[name].include?(value) ? value : DEFAULTS[name]
+      end
+
+      def self.all
+        DEFAULTS.keys.each_with_object({}) { |name, all| all[name] = self[name] }
+      end
+
+      def self.[]=(name, value)
+        return if self[name] == value
+        @values[name] = value
+        Sketchup.write_default(SECTION, name, value)
+      end
+    end
+
+    module Commands
+      TOLERANCE = 1.0e-5
+      LABELS = [
+        { 'lo' => 'Left', 'mid' => 'Center', 'hi' => 'Right' },
+        { 'lo' => 'Front', 'mid' => 'Center', 'hi' => 'Back' },
+        { 'lo' => 'Bottom', 'mid' => 'Middle', 'hi' => 'Top' }
+      ].freeze
+      COLORS = %w[Red Green Blue].freeze
+
+      module_function
+
+      def key
+        @key = nil if @key && !@key.valid?
+        @key
+      end
+
+      def key=(entity)
+        @key = entity
+      end
+
+      def movable?(entity)
+        entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) || entity.is_a?(Sketchup::Image)
+      end
+
+      def entity_name(entity)
+        return 'Image' if entity.is_a?(Sketchup::Image)
+        return entity.name unless entity.name.to_s.empty?
+        entity.is_a?(Sketchup::Group) ? 'Unnamed group' : entity.definition.name
+      end
+
+      # Never raises. Returns [message, is_problem].
+      def attempt(action, axis, mode, settings = Settings.all, objects = nil)
+        [run(action, axis, mode, settings, objects), false]
+      rescue Problem => e
+        [e.message, true]
+      rescue StandardError => e
+        puts "JNR Align & Distribute #{VERSION}: #{e.class}: #{e.message}", e.backtrace.first(8)
+        ["Something went wrong and nothing was changed: #{e.message}", true]
+      end
+
+      # Raises ArgumentError for anything that is not a sensible length.
+      def read_gap(text)
+        length = text.to_s.strip.to_l.to_f
+        raise ArgumentError if text.to_s.strip.empty? || !length.finite? || length.abs > 1.0e9
+        length
+      end
+
+      # Runs one command as one undo step and returns a sentence about the result.
+      def run(action, axis, mode, settings = Settings.all, objects = nil)
+        model = Sketchup.active_model
+        moves, skipped, note = plan(model, action, axis, mode, settings, objects)
+        return "Already in place.#{skipped_note(skipped)}#{note}" if moves.empty?
+        loosened = commit(model, operation_name(action), moves)
+        "Moved #{count(moves.length, 'object')}.#{skipped_note(skipped)}#{note}#{loosened}"
+      end
+
+      # One undo step. If anything fails, everything goes back.
+      def commit(model, name, moves)
+        glued = moves.map(&:first).select { |e| glued?(e) }
+        in_one_step(model, name) do
+          # Moving whole objects does not change what was measured inside them.
+          Extents.keep = !apply(model, moves)
+        end
+        lost = glued.count { |e| !glued?(e) }
+        lost.zero? ? '' : " #{count(lost, 'object')} came unglued from its face."
+      ensure
+        Extents.keep = false
+      end
+
+      def in_one_step(model, name)
+        model.start_operation(name, true)
+        yield
+        model.commit_operation
+      rescue StandardError
+        model.abort_operation
+        raise
+      end
+
+      def glued?(entity)
+        entity.valid? && entity.respond_to?(:glued_to) && !entity.glued_to.nil?
+      end
+
+      # True if an extension had to rebuild something.
+      def apply(model, moves)
+        rebuilt = false
+        moves.each do |entity, move|
+          move = Geom::Transformation.translation(move) if move.is_a?(Geom::Vector3d)
+          was = entity.respond_to?(:transformation) ? entity.transformation : nil
+          model.active_entities.transform_entities(move, entity)
+          rebuilt = true if was && Partners.settle(entity, was)
+        end
+        rebuilt
+      end
+
+      # Works out the moves without touching the model: [[[entity, vector], ...], locked_count, note]
+      def plan(model, action, axis, mode, settings = Settings.all, objects = nil)
+        chosen = (objects || model.selection).select { |e| movable?(e) }
+        raise Problem, 'Select some groups or components first.' if chosen.empty?
+        free = Guards.independent(chosen)
+        raise Problem, "#{entity_name(chosen[0])} #{Guards.host_reason(chosen[0])}" if free.empty?
+        chosen = free
+        reference = settings['reference']
+        key_object = key_for(model) if (action == 'align' && reference == 'key') || settings['axes'] == 'key'
+        origin, direction = frame(model, axis, key_object, settings['axes'])
+        extents = Extents.new(settings['measure'])
+        note = ''
+
+        if action == 'align'
+          target = nil
+          if reference == 'key'
+            chosen -= [key_object, Partners.host(key_object)]
+            raise Problem, 'Select the objects to align to the key object.' if chosen.empty?
+            target = item(key_object, direction, extents)
+          elsif reference == 'origin'
+            at = dot(origin, direction)
+            target = Engine::Item.new(nil, at, at)
+          else
+            need(chosen, 2, 'align')
+          end
+          items = chosen.map { |e| item(e, direction, extents) }
+          target ||= Engine::Item.new(nil, items.map(&:lo).min, items.map(&:hi).max)
+          distances = Engine.align(items, mode, target)
+        elsif action == 'distribute'
+          need(chosen, 3, 'distribute')
+          items = chosen.map { |e| item(e, direction, extents) }
+          distances = mode == 'gaps' ? Engine.equal_gaps(items) : Engine.distribute(items, mode)
+          note = gap_note(Engine.even_gap(items)) if mode == 'gaps'
+        else
+          need(chosen, 2, 'space')
+          items = chosen.map { |e| item(e, direction, extents) }
+          distances = Engine.fixed_gap(items, settings['gap'])
+          note = " Gap is #{length_text(settings['gap'])}."
+        end
+
+        moving = items.zip(distances).reject { |_, d| d.abs < TOLERANCE }
+        held = []
+        vectors = []
+        moving.each do |i, d|
+          vector = Geom::Vector3d.new(direction.x * d, direction.y * d, direction.z * d)
+          why = Guards.reason(i.entity, vector)
+          why ? held << [i.entity, why] : vectors << [i.entity, vector]
+        end
+        if action != 'align' && !held.empty?
+          raise Problem, "#{entity_name(held[0][0])} #{held[0][1]} It would have to move, so nothing was changed."
+        end
+        note = " #{entity_name(held[0][0])} #{held[0][1]}#{note}" unless held.empty?
+        [vectors, held.length, note]
+      end
+
+      def item(entity, direction, extents)
+        lo, hi = extents.range(entity, direction)
+        raise Problem, "#{entity_name(entity)} is empty, so it has no position to use." unless lo
+        Engine::Item.new(entity, lo, hi)
+      end
+
+      def key_for(model)
+        raise Problem, 'Pick a key object first.' unless key
+        unless key.model == model && key.parent == model.active_entities.parent
+          raise Problem, 'The key object is outside the group you are editing. Pick another one.'
+        end
+        key
+      end
+
+      def frame(model, axis, key_object, axes)
+        system =
+          case axes
+          when 'world' then Geom::Transformation.new
+          when 'key' then key_object.respond_to?(:transformation) ? key_object.transformation : Geom::Transformation.new
+          else model.axes.transformation
+          end
+        direction = [system.xaxis, system.yaxis, system.zaxis][axis]
+        [system.origin, direction.normalize]
+      end
+
+      def dot(a, b)
+        (a.x * b.x + a.y * b.y + a.z * b.z).to_f
+      end
+
+      # SketchUp marks rounded lengths with ~. Show those with more digits instead.
+      def length_text(inches)
+        text = inches.to_l.to_s
+        return text unless text.start_with?('~')
+        Sketchup.format_length(inches, 5).sub(/\A~\s*/, '').sub(/([.,]\d*?[1-9])0+(?=\D|\z)/, '\1')
+      end
+
+      def gap_note(gap)
+        return " They do not fit, so they overlap by #{length_text(-gap)}." if gap < -TOLERANCE
+        " Each gap is #{length_text(gap.abs < TOLERANCE ? 0.0 : gap)}."
+      end
+
+      def need(chosen, minimum, verb)
+        return if chosen.length >= minimum
+        raise Problem, "Select at least #{minimum} groups or components to #{verb}."
+      end
+
+      def operation_name(action)
+        { 'align' => 'Align', 'distribute' => 'Distribute', 'space' => 'Set Spacing' }[action]
+      end
+
+      def skipped_note(number)
+        number.zero? ? '' : " #{count(number, 'object')} skipped."
+      end
+
+      def count(number, noun)
+        "#{number} #{noun}#{'s' unless number == 1}"
+      end
+    end
+  end
+end

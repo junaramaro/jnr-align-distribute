@@ -1,0 +1,531 @@
+require 'stringio'
+
+module JNR
+  module AlignDistribute
+    # Self-test. In the Ruby Console: JNR::AlignDistribute::Tests.run
+    # Builds boxes in the open model inside one operation, then aborts it, so nothing is left behind.
+    module Tests
+      module_function
+
+      def run
+        return puts('Already running.') if @running
+        @running = true
+        @passed = 0
+        @failed = []
+        model = Sketchup.active_model
+        saved = Settings::DEFAULTS.keys.map { |k| [k, Settings[k]] }
+        saved_key = Commands.key
+        selected = model.selection.to_a
+        model.start_operation('Align self-test', true)
+        begin
+          numbers
+          geometry(model)
+        rescue StandardError => e
+          @failed << "stopped by #{e.class}: #{e.message} (#{e.backtrace.first})"
+        ensure
+          model.abort_operation
+          saved.each { |k, v| Settings[k] = v }
+          Commands.key = saved_key
+          model.selection.clear
+          model.selection.add(selected.select(&:valid?))
+          @running = false
+        end
+        puts "#{@passed} passed, #{@failed.length} failed", @failed
+        @failed.empty?
+      end
+
+      def check(name, got, want)
+        same = got.is_a?(Array) ? got.length == want.length && got.zip(want).all? { |g, w| g.is_a?(Numeric) ? (g - w).abs < 1.0e-6 : g == w } : got == want
+        same ? @passed += 1 : @failed << "#{name}: got #{got.inspect}, wanted #{want.inspect}"
+      end
+
+      def refuses(name)
+        yield
+        @failed << "#{name}: was not refused"
+      rescue Problem
+        @passed += 1
+      end
+
+      def items(*pairs)
+        pairs.map { |lo, hi| Engine::Item.new(nil, lo.to_f, hi.to_f) }
+      end
+
+      def numbers
+        three = items([0, 2], [3, 4], [17, 20])
+        check('equal gaps', Engine.equal_gaps(three), [0, 2 + (20 - 6) / 2.0 - 3, 0])
+        check('centers', Engine.distribute(three, 'mid'), [0, (1 + 18.5) / 2 - 3.5, 0])
+        check('gap of zero touches', Engine.fixed_gap(three, 0.0), [0, -1, -14])
+        check('negative gap overlaps', Engine.fixed_gap(three, -1.0), [0, -2, -16])
+        check('order does not matter', Engine.equal_gaps(three.reverse), Engine.equal_gaps(three).reverse)
+        check('crowded gap', [Engine.even_gap(items([0, 4], [1, 5], [2, 6]))], [-3])
+        shown = Commands.length_text(3.0)
+        check('lengths shown are not rounded off', [shown.to_l.to_f.round(3)], [3.0]) unless shown.start_with?('~')
+        check('about shows the version', AlignDistribute.about_text.include?(VERSION), true)
+        check('same place', Engine.equal_gaps(items([0, 1], [0, 1], [0, 1])), [0, 0, 0])
+      end
+
+      def box(entities, x, y, z, size, turn = 0)
+        group = entities.add_group
+        face = group.entities.add_face([0, 0, 0], [size, 0, 0], [size, size, 0], [0, size, 0])
+        face.pushpull(-size)
+        group.transform!(Geom::Transformation.rotation(ORIGIN, Z_AXIS, turn.degrees)) unless turn.zero?
+        group.transform!(Geom::Transformation.translation([x, y, z]))
+        group
+      end
+
+      def use(model, *objects)
+        model.selection.clear
+        model.selection.add(objects)
+      end
+
+      def act(model, action, axis, mode)
+        moves, skipped = Commands.plan(model, action, axis, mode)
+        Commands.apply(model, moves)
+        [moves.length, skipped]
+      end
+
+      def reach(entity, axis = X_AXIS)
+        Extents.new.range(entity, axis)
+      end
+
+      def geometry(model)
+        root = model.active_entities
+        { 'reference' => 'selection', 'axes' => 'world', 'measure' => 'geometry', 'gap' => 0.0 }.each { |k, v| Settings[k] = v }
+        a = box(root, 0, 0, 0, 10)
+        b = box(root, 30, 5, 7, 10, 45)
+        c = box(root, 100, -4, 20, 20)
+        half = 10 * Math.sqrt(0.5)
+        check('tight extents of a rotated box', reach(b), [30 - half, 30 + half])
+
+        use(model, a, b, c)
+        act(model, 'align', 0, 'lo')
+        check('align left', [a, b, c].map { |e| reach(e)[0] }, [0, 0, 0])
+        act(model, 'align', 2, 'hi')
+        check('align top', [a, b, c].map { |e| reach(e, Z_AXIS)[1] }, [40, 40, 40])
+        check('second run does nothing', [act(model, 'align', 2, 'hi')[0]], [0])
+
+        Settings['reference'] = 'key'
+        Commands.key = nil
+        refuses('no key object') { act(model, 'align', 0, 'lo') }
+        Commands.key = c
+        before = reach(c)
+        act(model, 'align', 0, 'hi')
+        check('align right to key', [a, b, c].map { |e| reach(e)[1] }, [before[1]] * 3)
+        Settings['reference'] = 'origin'
+        act(model, 'align', 2, 'lo')
+        check('drop to origin', [a, b, c].map { |e| reach(e, Z_AXIS)[0] }, [0, 0, 0])
+
+        Settings['reference'] = 'selection'
+        d = box(root, 50, 0, 0, 10)
+        e = box(root, 53, 0, 0, 10)
+        f = box(root, 90, 0, 0, 10)
+        use(model, d, e, f)
+        act(model, 'distribute', 0, 'gaps')
+        check('distribute gaps', reach(e), [70, 80])
+        Settings['gap'] = 0.0
+        act(model, 'space', 0, 'gap')
+        check('touching', [reach(e)[0], reach(f)[0]], [60, 70])
+        Settings['measure'] = 'origin'
+        Settings['gap'] = 25.0
+        act(model, 'space', 0, 'gap')
+        check('origin spacing', [d, e, f].map { |g| g.transformation.origin.x.to_f }, [50, 75, 100])
+        Settings['measure'] = 'geometry'
+
+        e.locked = true
+        use(model, d, e, f)
+        check('align skips locked', act(model, 'align', 0, 'lo'), [1, 1])
+        refuses('locked object in spacing') { Settings['gap'] = 3.0; act(model, 'space', 0, 'gap') }
+        e.locked = false
+        guards(model, d, e, f)
+        api(d, e, f)
+        use(model, d)
+        refuses('one object') { act(model, 'align', 0, 'lo') }
+        use(model)
+        refuses('empty selection') { act(model, 'align', 0, 'lo') }
+
+        nested = root.add_group
+        box(nested.entities, 0, 0, 0, 10, 45)
+        nested.transform!(Geom::Transformation.scaling(ORIGIN, 2, 1, 1))
+        nested.transform!(Geom::Transformation.translation([500, 0, 0]))
+        check('nested, turned and stretched', reach(nested), [500 - 2 * half, 500 + 2 * half])
+        nested.transform!(Geom::Transformation.scaling(Geom::Point3d.new(500, 0, 0), -1, 1, 1))
+        check('mirrored', reach(nested), [500 - 2 * half, 500 + 2 * half])
+        nested.transform!(Geom::Transformation.scaling(3))
+        check('uniform scale', reach(nested), [1500 - 6 * half, 1500 + 6 * half])
+        faces(d)
+        measuring(model)
+        revit_align(model)
+        partners(model)
+        tools(model, d, e, f)
+      end
+
+      def guards(model, d, e, f)
+        e.set_attribute('Align_test', 'stuck', true)
+        AlignDistribute.guard('self-test') { |g, v| 'only slides flat.' if g.get_attribute('Align_test', 'stuck') && v.z.abs.to_f > 1.0e-4 }
+        AlignDistribute.guard('self-test broken') { |_g, _v| raise 'broken guard' }
+        d.transform!(Geom::Transformation.translation([0, 0, -9]))
+        use(model, d, e, f)
+        check('guard skips', act(model, 'align', 2, 'lo'), [1, 1])
+        check('guard allows other ways', act(model, 'align', 0, 'lo')[1], 0)
+        e.set_attribute('JNR_Railing', 'spec', '{"source":{"kind":"stair"}}')
+        check('railing on a stair is refused', Guards.reason(e, X_AXIS).to_s.include?('stair'), true)
+        e.set_attribute('JNR_Railing', 'spec', '{"source":{"kind":"path"}}')
+        check('free railing may move', Guards.reason(e, X_AXIS), nil)
+        e.set_attribute('JNR_Railing', 'spec', '{"source":{"kind":"stair"}}')
+        use(model, d, e, f)
+        check('railing does not count beside its stair', act(model, 'space', 0, 'exact')[1], 0)
+        use(model, e)
+        refuses('railing alone') { act(model, 'align', 0, 'lo') }
+        e.delete_attribute('JNR_Railing')
+        e.set_attribute('SiteSurveyTools', 'owner_pid', 5)
+        check('contours follow their ground', Guards.independent([d, e]), [d])
+        e.delete_attribute('SiteSurveyTools')
+        e.set_attribute('SiteSurveyTools', 'follows', JSON.generate('pid' => d.persistent_id))
+        check('ground follows a selected line', Guards.independent([d, e]), [d])
+        check('ground alone may move', Guards.independent([e]), [e])
+        e.delete_attribute('SiteSurveyTools')
+        e.delete_attribute('Align_test')
+      ensure
+        AlignDistribute.remove_guard('self-test')
+        AlignDistribute.remove_guard('self-test broken')
+      end
+
+      # Real objects of the other JNR extensions, when they are installed.
+      def partners(model)
+        root = model.active_entities
+        stair = box(root, 7600, 7000, 0, 10)
+        stair.set_attribute('JNR_Stair', 'host', '{}')
+        rail = box(root, 7600, 7000, 0, 3)
+        rail.set_attribute('JNR_Railing', 'spec', JSON.generate('source' => { 'kind' => 'stair', 'stair' => stair.persistent_id.to_s }))
+        check('a railing brings its stair', [Partners.host(rail)], [stair])
+        check('both count once', Guards.independent([rail, stair]), [stair])
+        ground = box(root, 7650, 7000, 0, 10)
+        lines = box(root, 7650, 7000, 0, 10)
+        lines.set_attribute('SiteSurveyTools', 'owner_pid', ground.persistent_id)
+        check('contours bring their ground', [Partners.host(lines)], [ground])
+      end
+
+      # JNRAMRSU's own walls, doors, floors and columns. Making them loads the IFC classification,
+      # which ends any open operation, so this can not clean up after itself.
+      # Only for a throwaway file: JNR::AlignDistribute::Tests.run_jnramrsu
+      def run_jnramrsu
+        model = Sketchup.active_model
+        return puts('JNRAMRSU is not loaded.') unless Partners.bim?
+        return puts('Open a file with "test" in its name first. This leaves objects behind.') unless model.title =~ /test/i
+        @passed = 0
+        @failed = []
+        begin
+          JNRAMRSU.testing = true
+          bim(model)
+        rescue StandardError => e
+          @failed << "stopped by #{e.class}: #{e.message} (#{e.backtrace.first})"
+        ensure
+          JNRAMRSU.testing = false
+        end
+        puts "#{@passed} passed, #{@failed.length} failed", @failed
+        @failed.empty?
+      end
+
+      def bim(model)
+        make = JNRAMRSU::BIM::Elements
+        types = JNRAMRSU::BIM::Project.load(model)['types']
+        stays = lambda do |name, element, vector|
+          use(model, element.entity)
+          check("#{name} may move", Guards.reason(element.entity, Geom::Vector3d.new(*vector)), nil)
+          want = element.entity.bounds.min.to_a.map(&:to_f).zip(vector).map { |a, b| a + b }
+          Commands.apply(model, [[element.entity, Geom::Vector3d.new(*vector)]])
+          check("#{name} moves", element.entity.bounds.min.to_a.map(&:to_f), want)
+          make.rebuild(element)
+          check("#{name} stays after a rebuild", element.entity.bounds.min.to_a.map(&:to_f), want)
+        end
+        column = make.create_column(model.entities, [8000.0, 8000.0], 'type' => types['column'].keys.first)
+        stays.call('column', column, [25.0, -10.0, 12.0])
+        square = [[8100.0, 8000.0], [8300.0, 8000.0], [8300.0, 8100.0], [8100.0, 8100.0]]
+        floor = make.create_slab(model.entities, 'Floor', square, [], 'type' => types['floor'].keys.first)
+        stays.call('floor', floor, [25.0, -10.0, 12.0])
+        wall = make.create_wall(model.entities, [[8000.0, 8500.0, 0.0], [8300.0, 8500.0, 0.0]], false, 'type' => types['wall'].keys.first)
+        stays.call('wall', wall, [25.0, -10.0, 12.0])
+        make.add_opening(wall, 'Door', types['door'].keys.first, 2000.0)
+        make.add_opening(wall, 'Window', types['window'].keys.first, 5000.0)
+        door, window = %w[Door Window].map { |kind| opening(wall, kind) }
+        check('door slides', door.reason(X_AXIS), nil)
+        check('door stays in its wall', door.reason(Y_AXIS).to_s.include?('along'), true)
+        check('door stays on the floor', door.reason(Z_AXIS).to_s.include?('floor'), true)
+        check('door stays inside', door.reason(Geom::Vector3d.new(-200, 0, 0)).to_s.include?('fit'), true)
+        check('door meets window', door.reason(Geom::Vector3d.new(118, 0, 0)).to_s.include?('run into'), true)
+        check('window may rise', window.reason(Z_AXIS), nil)
+        before = where(wall, 'Door')
+        door.slide(Geom::Vector3d.new(20, 0, 0))
+        check('door slid', where(wall, 'Door'), [before[0] + 20, before[1], before[2]])
+        before = where(wall, 'Window')
+        opening(wall, 'Window').slide(Geom::Vector3d.new(-5, 0, 4))
+        check('window slid', where(wall, 'Window'), [before[0] - 5, before[1], before[2] + 4])
+      end
+
+      def opening(wall, kind)
+        holder = wall.entity.entities.grep(Sketchup::Group).find { |g| g.name == 'Openings' }
+        entity = holder.entities.grep(Sketchup::ComponentInstance).find do |i|
+          Guards.read(i, Guards::BIM, 'opening')['category'] == kind
+        end
+        Partners::Opening.new(entity, wall.entity)
+      end
+
+      def where(wall, kind)
+        holder = wall.entity.entities.grep(Sketchup::Group).find { |g| g.name == 'Openings' }
+        opening(wall, kind).entity.transformation.origin.transform(wall.entity.transformation * holder.transformation).to_a.map(&:to_f)
+      end
+
+      # What other extensions call. Works out the moves without making an undo step of its own.
+      def api(d, e, f)
+        d.transform!(Geom::Transformation.translation([-40, 0, 0]))
+        check('api align', AlignDistribute.align([d, e, f], axis: :red, side: :low, commit: false)[:moved], 2)
+        check('api result', [d, e, f].map { |g| reach(g)[0] }, [reach(d)[0]] * 3)
+        check('api space', AlignDistribute.space([d, e, f], axis: :red, gap: 5.0, commit: false)[:moved], 2)
+        check('api reports', AlignDistribute.align([d], axis: :red, side: :low, commit: false)[:ok], false)
+        check('api bad side', AlignDistribute.align([d, e], axis: :red, side: :purple, commit: false)[:ok], false)
+      end
+
+      # Face and line alignment on loose shapes, groups, copies and guides.
+      def revit_align(model)
+        root = model.active_entities
+        view = model.active_view
+        still = Geom::Transformation.new
+        faces = Faces.new
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(0, 0, 7070), Z_AXIS, [], nil, [], nil, still)
+        top = ->(group) { group.grep(Sketchup::Face).max_by { |g| g.bounds.min.z.to_f } }
+        block = lambda do |entities, z|
+          face = entities.add_face([7000, 7000, z], [7010, 7000, z], [7010, 7010, z], [7000, 7010, z])
+          face.normal.z > 0 ? face.pushpull(10) : face.pushpull(-10)
+        end
+
+        # A loose box: only the clicked face moves, so the box stretches.
+        old = root.to_a
+        block.call(root, 7000)
+        mine = root.to_a - old
+        lid = mine.grep(Sketchup::Face).max_by { |g| g.bounds.min.z.to_f }
+        low = -> { mine.select(&:valid?).map { |g| g.bounds.min.z.to_f }.min }
+        aim = -> { Faces.spot(lid, still, nil, []) }
+        check('loose face allowed', faces.refusal(view, aim.call), nil)
+        faces.send(:shift, aim.call, faces.send(:move_for, view, aim.call))
+        check('loose shape stretches', [lid.bounds.min.z.to_f, low.call], [7070, 7000])
+
+        faces.reference.point = Geom::Point3d.new(0, 0, 7000)
+        check('no flattening', faces.refusal(view, aim.call).to_s.include?('flatten'), true)
+        faces.reference.point = Geom::Point3d.new(0, 0, 6900)
+        check('no turning inside out', faces.refusal(view, aim.call).to_s.include?('inside out'), true)
+        faces.reference.point = Geom::Point3d.new(0, 0, 7100)
+
+        # Inside a turned, stretched group.
+        group = root.add_group
+        block.call(group.entities, 0)
+        group.transform!(Geom::Transformation.scaling(ORIGIN, 1, 1, 2))
+        group.transform!(Geom::Transformation.rotation(ORIGIN, Z_AXIS, 30.degrees))
+        cap = top.call(group.entities)
+        aim = -> { Faces.spot(cap, group.transformation, nil, [group]) }
+        faces.send(:shift, aim.call, faces.send(:move_for, view, aim.call))
+        check('face inside a stretched group', reach(group, Z_AXIS), [0, 7100])
+        group.set_attribute('JNR_Stair', 'spec', '{}')
+        check('drawn objects are recognized', faces.send(:drawn_by, group), 'JNR Stair')
+        whole = Faces.spot(cap, group.transformation, group, [group])
+        check('groups move whole', faces.refusal(view, whole), nil)
+
+        guide = root.add_cline(Geom::Point3d.new(0, 0, 5), X_AXIS)
+        spot = Faces.spot(guide, still, nil, [])
+        faces.send(:shift, spot, faces.send(:move_for, view, spot))
+        check('guide moves to a face', [guide.position.z.to_f], [7100])
+        faces.reference = spot
+        line = Faces::Spot.new(:edge, Geom::Point3d.new(3, 4, 0), X_AXIS, [], nil, [], nil, still)
+        check('line to guide', Faces.move_between(spot, line).to_a, [0, -4, 5])
+        check('line to guide in plan keeps height', Faces.move_between(spot, line, Z_AXIS).to_a, [0, -4, 0])
+        moving = box(root, 7400, 7000, 0, 10)
+        faces.reset
+        faces.reference = Faces.spot(moving.entities.grep(Sketchup::Face).first, moving.transformation, moving, [moving])
+        faces.instance_variable_set(:@stands, faces.standing(faces.reference))
+        check('reference still there', faces.check_reference, true)
+        moving.transform!(Geom::Transformation.translation([1, 0, 0]))
+        check('moved reference is dropped', [faces.check_reference, faces.reference], [false, nil])
+        faces.reference = spot
+        point = Faces::Spot.new(:point, Geom::Point3d.new(3, 4, 0), nil, [], nil, [], nil, still)
+        check('endpoint to line', Faces.move_between(spot, point).to_a, [0, -4, 5])
+        check('point to point is refused', Faces.move_between(point, point), nil)
+
+        # Turning, about the vertical only and the short way round.
+        aimed = ->(kind, deg) { Faces::Spot.new(kind, ORIGIN, Geom::Vector3d.new(Math.cos(deg.degrees), Math.sin(deg.degrees), 0), [ORIGIN], nil, [], nil, still) }
+        check('turn', [Faces.turn_between(aimed.call(:face, 30), aimed.call(:face, 0)).radians], [30])
+        check('turn the short way', [Faces.turn_between(aimed.call(:face, 170), aimed.call(:face, 0)).radians], [-10])
+        check('turn a line to a face', [Faces.turn_between(aimed.call(:face, 0), aimed.call(:edge, 80)).radians], [10])
+        check('no quarter turn', Faces.turn_between(aimed.call(:face, 90), aimed.call(:face, 0)), nil)
+        check('no tilting', Faces.turn_between(Faces::Spot.new(:face, ORIGIN, Z_AXIS, [], nil, [], nil, still), aimed.call(:face, 0)), nil)
+        turned = box(root, 7200, 7000, 0, 10, 20)
+        side = turned.entities.grep(Sketchup::Face).find { |g| g.normal.samedirection?(X_AXIS) }
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(7300, 0, 0), X_AXIS, [], nil, [], nil, still)
+        spot = Faces.spot(side, turned.transformation, turned, [turned])
+        check('turn allowed', faces.refusal(view, spot), nil)
+        Commands.apply(model, [[turned, faces.send(:move_for, view, spot).by]])
+        check('turned and flush', reach(turned), [7290, 7300])
+        three = Faces.centers(Faces.spot(side, turned.transformation, turned, [turned]))
+        check('three centers', three.map(&:label), Faces::CENTERS)
+        check('centers wait to be measured', three.map(&:point), [nil, nil, nil])
+        three.each { |c| Faces.locate(c) }
+        middle = turned.bounds.center
+        check('centers meet in the middle', three.map { |c| Commands.dot(c.point - middle, c.dir) }, [0, 0, 0])
+        check('center outline lies on it', three.map { |c| c.outline.map { |p| Commands.dot(p - c.point, c.dir).abs }.max }, [0, 0, 0])
+        faces.reference = three.find { |c| Faces.parallel?(c.dir, X_AXIS) }
+        other = box(root, 7250, 7100, 0, 30)
+        theirs = Faces.centers(Faces.spot(other.entities.grep(Sketchup::Face).first, other.transformation, other, [other]))
+        across = Faces.locate(theirs.find { |c| Faces.parallel?(c.dir, X_AXIS) })
+        check('center to center is allowed', faces.refusal(view, across), nil)
+        Commands.apply(model, [[other, faces.send(:move_for, view, across).by]])
+        check('center to center', [other.bounds.center.x.to_f], [middle.x.to_f])
+        check('centers at right angles do not fit', Faces.fits?(theirs[0], theirs[1]), false)
+        flat = Geom::Transformation.scaling(ORIGIN, 1, 1, 0)
+        check('squashed shapes are ignored', Faces.flat_normal(X_AXIS, flat), nil)
+        faces.reference = Faces::Spot.new(:face, Geom::Point3d.new(7300, 0, 0), X_AXIS, [], nil, [], nil, still)
+        turned.set_attribute('SiteSurveyTools', 'kind', 'test')
+        turned.transform!(Geom::Transformation.rotation(turned.bounds.center, Z_AXIS, 5.degrees))
+        check('survey objects are not turned', faces.refusal(view, Faces.spot(side, turned.transformation, turned, [turned])).to_s.include?('bearings'), true)
+        cut = root.add_section_plane([[0, 0, 40], [0, 0, 1]])
+        check('section plane', [Faces.spot(cut, still, nil, []).point.z.to_f], [40]) if cut
+      end
+
+      # Presses every segment and option of both tools through their real event methods.
+      def tools(model, *objects)
+        view = model.active_view
+        use(model, *objects)
+        kept = Wheel.place
+        Wheel.place = [view.vpwidth / 2.0, view.vpheight / 2.0]
+        opened = []
+        [AlignTool, DistributeTool].each do |type|
+          tool = type.new
+          opened << tool
+          tool.activate
+          wheel = tool.instance_variable_get(:@wheel)
+          tool.choose(tool.options.keys.first)
+          seen = tool.options.map do
+            tool.onKeyDown(WheelTool::TAB, 1, CONSTRAIN_MODIFIER_MASK, view)
+            tool.option
+          end
+          check("#{type} tab goes forward through every option", seen, tool.options.keys.rotate)
+          before = tool.option
+          x, y = wheel.center(view)
+          tool.onLButtonDown(0, x, y, view)
+          tool.onLButtonUp(0, x, y, view)
+          check("#{type} hub click changes option", tool.option != before, true)
+          if type == AlignTool
+            tool.choose('selection')
+            tool.refresh
+            box = tool.whole
+            check('target box covers the selection', [box.map { |p| p.x.to_f }.min], [objects.map { |o| reach(o)[0] }.min])
+          end
+          tool.refresh
+          hits = wheel.segments.map do |g|
+            a = (g.start + g.sweep / 2.0).degrees
+            r = (Wheel::INNER + Wheel::OUTER) / 2.0 * wheel.scale
+            sx = x + r * Math.sin(a)
+            sy = y - r * Math.cos(a)
+            tool.onMouseMove(0, sx, sy, view)
+            tool.preview.is_a?(Array) && wheel.hit(view, sx, sy) == [:segment, tool.instance_variable_get(:@focus)]
+          end
+          check("#{type} segments", hits.all? && !hits.empty?, true)
+          check("#{type} status", tool.status.include?('Tab'), true)
+        end
+        tab_choice(opened[0], view, objects[0])
+        survives(opened[0], view)
+      ensure
+        opened.each { |tool| tool.deactivate(view) }
+        check('nothing kept after closing', [Extents.watched, opened.map { |t| t.instance_variable_get(:@watches) }.compact], [false, []])
+        Wheel.place = kept
+      end
+
+      # What Tab chose must still be chosen when the click comes.
+      def tab_choice(tool, view, object)
+        tool.choose('faces')
+        faces = tool.instance_variable_get(:@faces)
+        face = Faces.spot(object.entities.grep(Sketchup::Face).first, object.transformation, object, [object])
+        spots = [face, *Faces.centers(face)]
+        { :@under => face, :@spots => spots, :@seen => [1, 2] }.each { |name, value| faces.instance_variable_set(name, value) }
+        tool.onKeyDown(WheelTool::TAB, 1, 0, view)
+        check('tab goes to a center', faces.current, 'Center L/R')
+        check('tab choice is kept for the click', [faces.instance_variable_get(:@choice), faces.instance_variable_get(:@seen)], [1, [1, 2]])
+        check('tab over an object keeps the mode', tool.option, 'faces')
+        3.times { tool.onKeyDown(WheelTool::TAB, 1, 0, view) }
+        check('tab comes round', faces.current, 'Face')
+      end
+
+      # A fault in one event is reported once and the tool goes on.
+      def survives(tool, view)
+        faces = tool.instance_variable_get(:@faces)
+        tool.choose('faces')
+        faces = tool.instance_variable_get(:@faces)
+        def faces.hover(*)
+          raise 'test fault'
+        end
+        heard = $stdout
+        $stdout = StringIO.new
+        2.times { tool.onMouseMove(0, 3, 3, view) }
+        said = $stdout.string
+        $stdout = heard
+        check('fault does not escape', said.scan('test fault').length, 1)
+        tool.choose('selection')
+        tool.refresh
+        check('tool goes on', tool.getExtents.is_a?(Geom::BoundingBox), true)
+      ensure
+        $stdout = heard if heard
+      end
+
+      # The quick ways of measuring against reading every corner.
+      def measuring(model)
+        inner = model.active_entities.add_group
+        8.times { |i| box(inner.entities, i * 7, i * i, i * 3, 2 + i, i * 11) }
+        outer = model.active_entities.add_group
+        copy = outer.entities.add_instance(inner.definition, Geom::Transformation.rotation(ORIGIN, Geom::Vector3d.new(1, 2, 3), 0.7))
+        copy.transform!(Geom::Transformation.scaling(ORIGIN, 1, -2, 0.5))
+        box(outer.entities, 5, 5, 5, 3)
+        outer.transform!(Geom::Transformation.rotation(ORIGIN, Z_AXIS, 1.1))
+        ways = [X_AXIS, Y_AXIS, Z_AXIS, Geom::Vector3d.new(0.6, 0.48, 0.64)]
+        ways.each do |way|
+          check("measured along #{way.to_a.map { |v| v.round(2) }}", Extents.new.range(outer, way), slowly(outer, way))
+        end
+        lone = box(model.active_entities, 1, 2, 3, 4)
+        ways.each { |way| check('plain box', Extents.new.range(lone, way), slowly(lone, way)) }
+        check('empty direction order', Extents.along_axis?([0.0, -3.0, 0.0]), true)
+        Extents.watched = true
+        before = Extents.new.range(lone, X_AXIS)
+        lone.entities.add_line([0, 0, 0], [50, 0, 0])
+        Extents.changed
+        check('changes are noticed', Extents.new.range(lone, X_AXIS)[1] > before[1], true)
+      ensure
+        Extents.watched = false
+        Extents.clear
+      end
+
+      def slowly(entity, way, place = Geom::Transformation.new)
+        here = place * entity.transformation
+        found = entity.definition.entities.flat_map do |e|
+          case e
+          when Sketchup::Edge then e.vertices.map { |v| Commands.dot(v.position.transform(here), way) }
+          when Sketchup::Group, Sketchup::ComponentInstance then slowly(e, way, here)
+          else []
+          end
+        end
+        found.minmax
+      end
+
+      def faces(d)
+        spot = lambda do |group, normal|
+          face = group.entities.grep(Sketchup::Face).find { |g| g.normal.samedirection?(normal) }
+          Faces.spot(face, group.transformation, group, [group])
+        end
+        d.transform!(Geom::Transformation.translation([0, 0, 1]))
+        top = spot.call(d, Z_AXIS)
+        ground = Faces::Spot.new(:face, Geom::Point3d.new(7, 7, 100), Z_AXIS.reverse, [], nil, [])
+        check('face to face', Faces.move_between(ground, top).to_a, [0, 0, 100 - reach(d, Z_AXIS)[1]])
+        check('not parallel', Faces.move_between(ground, spot.call(d, X_AXIS)), nil)
+        line = Faces::Spot.new(:edge, Geom::Point3d.new(0, 0, 30), X_AXIS, [], nil, [])
+        check('face to edge', Faces.move_between(line, top).to_a, [0, 0, 30 - reach(d, Z_AXIS)[1]])
+        other = Faces::Spot.new(:edge, Geom::Point3d.new(9, 4, 0), X_AXIS, [], nil, [])
+        check('edge to edge', Faces.move_between(line, other).to_a, [0, -4, 30])
+      end
+    end
+  end
+end

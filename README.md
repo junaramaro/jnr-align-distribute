@@ -1,0 +1,146 @@
+# JNR Align & Distribute for SketchUp
+
+Click a face, then click what should line up with it. Works like the Align tool in
+Revit, with a small wheel for lining up sides and centers and for even spacing.
+
+![A cabinet face picked as the reference, a second cabinet under the mouse, and an outline showing where it will land](docs/images/align-faces.png)
+
+## What it does
+
+- **Align** lines up faces, lines, endpoints, guides, section planes and object
+  centers.
+- **Distribute** spaces objects evenly, or by a gap you type.
+- **You see it first.** An orange outline shows where things will land before you click.
+- **Groups and components move whole.** Loose faces and lines stretch, like pulling
+  the end of a wall.
+- **One Undo** reverses each step.
+
+There are two toolbar buttons. If you don't see them, turn on
+**View > Toolbars > JNR Align & Distribute**.
+
+## Align
+
+```mermaid
+flowchart LR
+  A([Click Align]) --> B[Click the reference<br/>it stays put]
+  B --> C[Point at something<br/>see the preview]
+  C --> D[Click to line it up]
+  D --> C
+  C -- Esc --> B
+  B -- Esc --> E([Done])
+```
+
+### Centers
+
+Press **Tab** while pointing at an object to step through what you can pick there.
+
+```mermaid
+flowchart LR
+  F[Face] --> L[Center L/R] --> M[Center F/B] --> N[Center T/B] --> F
+```
+
+On an edge, Tab also offers the line itself, the face on its other side and the nearest
+endpoint. After you pick a center, the next object offers its matching center first.
+
+![The center of a table picked as the reference and the matching center of a cabinet, both drawn through the objects](docs/images/align-centers.png)
+
+### Objects at an angle
+
+An object that is not parallel to the reference is turned to match. It stays upright.
+
+![A desk at an angle, with an outline showing it turned flush against a wall](docs/images/align-angled.png)
+
+### The wheel
+
+Press Tab over empty space to change what you align to: faces and lines, the whole
+selection, a key object, or the axes origin. The last three use the wheel.
+
+![The wheel with its segments: red for left, center and right, green for front, center and back, blue for bottom, middle and top](docs/images/wheel-diagram.png)
+
+| Align to | What stays put |
+|---|---|
+| Faces and lines | The face or line you click first |
+| Selection | The outer edges of everything selected |
+| Key object | One object you pick |
+| Axes origin | The origin of the drawing axes |
+
+![Three boxes with the magenta selection box and the preview of Align Front](docs/images/align-selection.png)
+
+![A box tinted magenta as the key object, and two others previewed at its height](docs/images/align-key-object.png)
+
+## Distribute
+
+Select three or more objects (two are enough for an exact gap), pick a spacing with Tab,
+then click the red, green or blue part of the wheel.
+
+![Six rows of boxes: before, equal gaps, exact gap, low edges, centers and high edges](docs/images/distribute-diagram.png)
+
+For an exact gap, type a length such as `600mm`. Type another one right after to adjust
+it. Zero makes objects touch, and a negative length overlaps them.
+
+![Four boxes with an outline showing the second and third moved so the gaps are equal](docs/images/distribute-gaps.png)
+
+## Install
+
+1. Download `dist/jnr_align_1.6.0.rbz`.
+2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
+3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
+
+The extension is not signed. If it does not load, change the loading policy with the gear
+icon in Extension Manager. **About JNR Align & Distribute** in the same menu shows the
+version you are using.
+
+Needs SketchUp 2020 or newer.
+
+## Good to know
+
+- Rotated objects are measured by their real edges, not by the box around them.
+- Only groups, components and images can be selected for the wheel and for Distribute.
+  Loose faces and lines work with **Faces and lines**.
+- To stretch a face inside a group, open the group first.
+- Locked objects stay where they are, and you are told why.
+- A move that would flatten a shape or turn it inside out is refused.
+- Nothing stays locked together afterwards. SketchUp has no constraints for that.
+- For very large objects the preview is skipped, and measuring happens when you click.
+- Every wheel command is also a menu item, so you can give it a keyboard shortcut in
+  SketchUp's preferences.
+- Tested in SketchUp Pro 2020 on Windows. Newer versions and Mac are untested so far.
+
+It also works with JNR Stair, JNR Railing, Site Survey Tools and JNRAMRSU. A railing
+brings its stair along, for example, and a door slides within its wall.
+
+## For developers
+
+Other extensions can call Align or keep their objects from being moved. See
+[docs/integration.md](docs/integration.md).
+
+In the Ruby Console:
+
+```ruby
+JNR::AlignDistribute::Tests.run  # 104 checks, removes what it builds
+```
+
+Use a throwaway file for that, not a model you care about.
+
+```mermaid
+flowchart TD
+  main[main.rb<br/>menu and toolbar] --> tools[tools.rb<br/>Align and Distribute tools]
+  tools --> wheel[wheel.rb<br/>the wheel]
+  tools --> faces[faces.rb<br/>faces, lines and centers]
+  tools --> commands[commands.rb<br/>plans the moves, one undo step]
+  api[api.rb<br/>for other extensions] --> commands
+  faces --> commands
+  commands --> extents[extents.rb<br/>measures objects]
+  commands --> engine[engine.rb<br/>spacing math]
+  commands --> guards[guards.rb and partners.rb<br/>other extensions' objects]
+```
+
+To build the installer, zip `jnr_align.rb` and the `jnr_align` folder together and rename
+the file to `.rbz`.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
+
+Not affiliated with Autodesk or Trimble. Revit is a trademark of Autodesk, and SketchUp of
+Trimble.
