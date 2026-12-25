@@ -190,11 +190,10 @@ module JNR
 
       # ---- keyboard
 
-      def onKeyDown(key, _repeat, _flags, view)
+      def onKeyDown(key, _repeat, flags, view)
         if key == TAB
-          # Always forward: SketchUp on Windows before 2027 can report Shift as held when it is not.
           # Only another choice for the same spot: nothing has to be worked out again.
-          return focus_changed || true if tab(view) == :kept
+          return focus_changed || true if tab(view, Keys.shift?(flags)) == :kept
         elsif ARROWS.key?(key) && !@wheel.segments.empty?
           aim(ARROWS[key])
         else
@@ -204,8 +203,8 @@ module JNR
         true
       end
 
-      def tab(_view)
-        cycle
+      def tab(_view, back = false)
+        cycle(back)
       end
 
       # Arrow keys walk through the segments of one axis: right red, left green, up blue.
@@ -239,6 +238,7 @@ module JNR
         options.each { |value, label| check_item(menu, label, option == value) { choose(value) } }
         extra_menu(menu)
         menu.add_separator
+        menu.add_item('Help') { AlignDistribute.help }
         menu.add_item("About (version #{VERSION})") { AlignDistribute.about }
         menu.add_item('Exit') { Sketchup.active_model.select_tool(nil) }
       end
@@ -265,9 +265,9 @@ module JNR
 
       # ---- options
 
-      def cycle
+      def cycle(back = false)
         names = options.keys
-        choose(names[(names.index(option).to_i + 1) % names.length])
+        choose(names[(names.index(option).to_i + (back ? -1 : 1)) % names.length])
         say(warning)
       end
 
@@ -462,8 +462,8 @@ module JNR
       end
 
       # As in Revit: over an object, Tab steps through what can be clicked there.
-      def tab(view)
-        return super unless faces? && @faces.next_choice
+      def tab(view, back = false)
+        return super unless faces? && @faces.next_choice(back)
         view.tooltip = @faces.hint(view)
         :kept
       end
@@ -628,13 +628,13 @@ module JNR
       end
 
       def status
-        return "#{@faces.prompt}  |  Tab: next face, line, center or endpoint  |  Tab on empty space: other ways  |  Esc: #{@faces.reference ? 'new reference' : 'exit'}  |  Right-click: options" if faces?
+        return "#{@faces.prompt}  |  Tab: next face, line, center or endpoint, Shift+Tab: back  |  On empty space: other ways  |  Esc: #{@faces.reference ? 'new reference' : 'exit'}  |  Right-click: options" if faces?
         body =
           if option == 'key' && !key_here? then 'Click the key object, the one that stays put'
           elsif option == 'key' then "Magenta outline is the key. #{selected_text}  |  Click a segment to align"
           else "#{option == 'origin' ? 'Axes show the origin' : 'Magenta box is the target'}. #{selected_text}  |  Click a segment to align"
           end
-        "Align to #{OPTIONS[option].downcase}: #{body}  |  Tab: change  |  Drag center: move wheel  |  Right-click: options  |  Esc: #{option == 'key' && key_here? ? 'new key' : 'exit'}"
+        "Align to #{OPTIONS[option].downcase}: #{body}  |  Tab, Shift+Tab: change  |  Drag center: move wheel  |  Right-click: options  |  Esc: #{option == 'key' && key_here? ? 'new key' : 'exit'}"
       end
     end
 
@@ -704,7 +704,7 @@ module JNR
 
       def status
         typed = option == 'exact' ? "Gap #{gap}, type to change" : 'Type a length for an exact gap'
-        "Space by #{OPTIONS[option].downcase}: #{selected_text}  |  Click an axis  |  Tab: change  |  #{typed}  |  Right-click: options  |  Esc: exit"
+        "Space by #{OPTIONS[option].downcase}: #{selected_text}  |  Click an axis  |  Tab, Shift+Tab: change  |  #{typed}  |  Right-click: options  |  Esc: exit"
       end
     end
   end

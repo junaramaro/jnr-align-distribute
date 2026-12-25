@@ -183,13 +183,13 @@ module JNR
         @under && alive?(@under) ? name(@under) : nil
       end
 
-      # Tab, as in Revit: the next face, line, center or endpoint under the mouse.
+      # Tab, as in Revit: the next face, line, center or endpoint under the mouse, or the one before.
       # False if the mouse is not over anything.
-      def next_choice
+      def next_choice(back = false)
         return false unless @under && alive?(@under)
         from = @spots.index { |s| s.equal?(@under) } || 0
         (1..@spots.length).each do |step|
-          at = (from + step) % @spots.length
+          at = (from + (back ? -step : step)) % @spots.length
           spot = self.class.locate(@spots[at])
           next unless spot
           @choice = at

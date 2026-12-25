@@ -3,7 +3,7 @@ require 'sketchup.rb'
 module JNR
   module AlignDistribute
     DIR = __dir__.dup.force_encoding('UTF-8').freeze unless const_defined?(:DIR, false)
-    %w[engine extents shapes guards partners commands wheel extend faces watch tools api tests].each { |name| require File.join(DIR, name) }
+    %w[engine extents shapes guards partners commands keys wheel extend faces watch tools api tests].each { |name| require File.join(DIR, name) }
 
     module_function
 
@@ -59,6 +59,19 @@ module JNR
       UI.messagebox(about_text)
     end
 
+    HELP = File.join(DIR, 'help', 'index.html').freeze unless const_defined?(:HELP, false)
+
+    # One window, which comes to the front if it is open already.
+    def help
+      return UI.messagebox('The help file is missing. Install JNR Align & Distribute again.') unless File.file?(HELP)
+      return @help.bring_to_front if @help && @help.visible?
+      @help = UI::HtmlDialog.new(dialog_title: 'JNR Align & Distribute Help', preferences_key: 'JNR_AlignDistribute_Help',
+                                 scrollable: true, resizable: true, width: 860, height: 760,
+                                 style: UI::HtmlDialog::STYLE_DIALOG)
+      @help.set_file(HELP)
+      @help.show
+    end
+
     def build_interface
       align = tool_command('Align', 'Click a face or line, then what should line up with it. Or align sides and centers.', 'align', AlignTool)
       distribute = tool_command('Distribute', 'Space objects evenly or by an exact gap.', 'distribute', DistributeTool)
@@ -80,6 +93,7 @@ module JNR
         add_command(sub, "Distribute Exact Gap (#{color})", 'space', axis, 'exact')
       end
       menu.add_separator
+      menu.add_item('Help') { help }
       menu.add_item('About JNR Align & Distribute') { about }
 
       UI.add_context_menu_handler { |m| AlignDistribute.fill_context_menu(m) }

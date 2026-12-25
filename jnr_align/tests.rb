@@ -61,6 +61,9 @@ module JNR
         shown = Commands.length_text(3.0)
         check('lengths shown are not rounded off', [shown.to_l.to_f.round(3)], [3.0]) unless shown.start_with?('~')
         check('about shows the version', AlignDistribute.about_text.include?(VERSION), true)
+        page = File.read(File.join(DIR, 'help', 'index.html'), encoding: 'UTF-8')
+        check('help has all its pictures', page.scan(/src="([^"]+)"/).flatten.reject { |f| File.file?(File.join(DIR, 'help', f)) }, [])
+        check('help links lead somewhere', page.scan(/href="#([^"]+)"/).flatten.reject { |id| page.include?("id=\"#{id}\"") }, [])
         check('same place', Engine.equal_gaps(items([0, 1], [0, 1], [0, 1])), [0, 0, 0])
       end
 
@@ -614,7 +617,8 @@ module JNR
           wheel = tool.instance_variable_get(:@wheel)
           tool.choose(tool.options.keys.first)
           seen = tool.options.map do
-            tool.onKeyDown(WheelTool::TAB, 1, CONSTRAIN_MODIFIER_MASK, view)
+            # On Windows that flag can be there without the key, and must not count.
+            tool.onKeyDown(WheelTool::TAB, 1, Sketchup.platform == :platform_win ? CONSTRAIN_MODIFIER_MASK : 0, view)
             tool.option
           end
           check("#{type} tab goes forward through every option", seen, tool.options.keys.rotate)
@@ -662,6 +666,23 @@ module JNR
         check('tab over an object keeps the mode', tool.option, 'faces')
         3.times { tool.onKeyDown(WheelTool::TAB, 1, 0, view) }
         check('tab comes round', faces.current, 'Face')
+        with_shift do
+          tool.onKeyDown(WheelTool::TAB, 1, 0, view)
+          check('shift+tab goes back', faces.current, 'Center T/B')
+          tool.onKeyDown(WheelTool::TAB, 1, 0, view)
+        end
+        check('and back again', faces.current, 'Center F/B')
+        faces.leave
+        with_shift { tool.onKeyDown(WheelTool::TAB, 1, 0, view) }
+        check('shift+tab on empty space goes back one option', tool.option, tool.options.keys.last)
+      end
+
+      # As if Shift were held.
+      def with_shift
+        Keys.pretend = true
+        yield
+      ensure
+        Keys.pretend = nil
       end
 
       # A fault in one event is reported once and the tool goes on.

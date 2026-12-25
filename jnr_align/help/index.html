@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JNR Align &amp; Distribute Help</title>
+<style>
+/* Plain CSS only: SketchUp 2020 shows this with a 2018 browser. */
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.55 "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; color: #222; background: #fff; }
+main { max-width: 820px; margin: 0 auto; padding: 24px 28px 60px; }
+h1 { font-size: 26px; line-height: 1.25; margin: 0 0 6px; }
+h2 { font-size: 20px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid #ddd; }
+h3 { font-size: 16px; margin: 26px 0 6px; }
+p, ul, ol { margin: 0 0 12px; }
+li { margin-bottom: 4px; }
+img, svg { display: block; width: 100%; height: auto; margin: 14px 0; border: 1px solid #e2e2e2; }
+nav { margin: 20px 0 0; padding: 12px 16px; background: #f5f5f3; }
+nav a { display: inline-block; margin: 2px 18px 2px 0; }
+a { color: #1f56c4; }
+table { width: 100%; border-collapse: collapse; margin: 0 0 16px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 12px 7px 0; border-bottom: 1px solid #e2e2e2; }
+th { font-weight: 600; }
+td:first-child { width: 36%; }
+kbd { font: inherit; font-size: 13px; padding: 1px 6px; border: 1px solid #bbb; border-radius: 3px; background: #fafafa; white-space: nowrap; }
+.red { color: #c42820; } .green { color: #1c7030; } .blue { color: #2656c8; } .magenta { color: #c00083; } .orange { color: #a85c00; }
+b.red, b.green, b.blue { font-weight: 600; }
+@media print { nav { display: none; } h2 { page-break-after: avoid; } img, svg, table { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<h1>JNR Align &amp; Distribute</h1>
+<p>Click a face, then click what should line up with it. An outline shows where things will land before you click.</p>
+
+<nav>
+<a href="#start">Quick start</a>
+<a href="#faces">Align faces and lines</a>
+<a href="#loose">Exploded faces</a>
+<a href="#wheel">The wheel</a>
+<a href="#distribute">Distribute</a>
+<a href="#keys">Keys and mouse</a>
+<a href="#trouble">When it says no</a>
+<a href="#shortcuts">Shortcuts</a>
+</nav>
+
+<h2 id="start">Quick start</h2>
+<ol>
+<li>Click <b>Align</b> on the toolbar. If you can't see it, turn on <b>View &gt; Toolbars &gt; JNR Align &amp; Distribute</b>.</li>
+<li>Click the face that stays put. It turns <b class="magenta">magenta</b>.</li>
+<li>Point at the face that should line up with it. An <b class="orange">orange</b> outline shows the result.</li>
+<li>Click. Keep clicking other objects to line them up with the same face.</li>
+<li>Press <kbd>Esc</kbd> to pick a new reference, and <kbd>Esc</kbd> again to stop.</li>
+</ol>
+<p>Each step is one Undo. The status bar at the bottom of SketchUp always says what to do next.</p>
+<img src="align-faces.png" alt="A cabinet face as the magenta reference, a second cabinet under the mouse, and an orange outline showing where it will land">
+
+<h2 id="faces">Align faces and lines</h2>
+<p>You can click a face, line, endpoint, guide, section plane or the center of an object. Two endpoints can't line up with each other: one of the two has to be a line or a face.</p>
+<table>
+<tr><th>What you click</th><th>What happens</th></tr>
+<tr><td>A group or component</td><td>It moves whole. If it is at an angle, it turns to match and stays upright.</td></tr>
+<tr><td>A loose face or line</td><td>It moves, and what it is joined to stretches.</td></tr>
+<tr><td>A face inside a group</td><td>The whole group moves. Open the group first if you want to stretch the face.</td></tr>
+</table>
+
+<h3>Use Tab to pick something else</h3>
+<p>While you point at an object, <kbd>Tab</kbd> steps through what can be clicked there: its face, its lines and its three centers. <kbd>Shift</kbd>+<kbd>Tab</kbd> goes back. The center of the wheel names the current one.</p>
+<img src="align-centers.png" alt="The center of a table as the reference and the matching center of a cabinet, both drawn through the objects">
+
+<h3>Objects at an angle</h3>
+<img src="align-angled.png" alt="A desk at an angle, with an outline showing it turned flush against a wall">
+
+<h2 id="loose">Exploded (loose) faces</h2>
+<p>All commands work on loose faces and lines. Loose pieces that touch count as one object.</p>
+<ul>
+<li>Select the <b>whole shape</b> and it moves whole.</li>
+<li>Select <b>one face</b> and its shape stretches.</li>
+<li>With the wheel or Distribute, <b>double-click</b> a loose face to take its whole shape.</li>
+</ul>
+
+<h3>Extending a face to a slope</h3>
+<p>If a loose face is at an angle to the reference, its corners slide along the sides until it meets the reference, like a wall top meeting a sloped roof.</p>
+<svg viewBox="0 0 760 270" role="img" aria-label="Before: a wall with a flat top below a sloped roof line. After: the same wall, its top extended to the slope.">
+<rect width="760" height="270" fill="#fafaf8"/>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#222">
+<text x="40" y="34" font-weight="600">Before</text>
+<text x="420" y="34" font-weight="600">After</text>
+<line x1="50" y1="140" x2="340" y2="60" stroke="#dc0096" stroke-width="4"/>
+<rect x="110" y="170" width="160" height="70" fill="#8ea9be" stroke="#444"/>
+<line x1="110" y1="170" x2="270" y2="170" stroke="#1e6ee6" stroke-width="5"/>
+<g stroke="#ff9f00" stroke-width="3" fill="none"><path d="M110 164V127M104 135l6-9 6 9"/><path d="M270 164V83M264 91l6-9 6 9"/></g>
+<text x="124" y="210">face you click</text>
+<text x="196" y="54">reference</text>
+<line x1="430" y1="140" x2="720" y2="60" stroke="#dc0096" stroke-width="4"/>
+<path d="M490 240V123.4L650 79.3V240Z" fill="#8ea9be" stroke="#444"/>
+<line x1="490" y1="123.4" x2="650" y2="79.3" stroke="#1e6ee6" stroke-width="5"/>
+<text x="512" y="190">sides stay flat</text>
+</g>
+</svg>
+<p>Check the outline before you click when:</p>
+<ul>
+<li>other walls or rooms share the face's corners, because they stretch too</li>
+<li>doors, windows or other groups sit in the sides, because they may not follow</li>
+<li>the angle is shallow, because corners can end up far away</li>
+<li>the reference is loose too, because the two can join where they meet</li>
+<li>a side is round or has a texture, because it may need fixing afterwards</li>
+</ul>
+
+<h2 id="wheel">The wheel</h2>
+<p>Press <kbd>Tab</kbd> over empty space, or click the center of the wheel, to change what you align to.</p>
+<table>
+<tr><th>Align to</th><th>What stays put</th></tr>
+<tr><td>Faces and lines</td><td>The face or line you click first</td></tr>
+<tr><td>Selection</td><td>The outer edges of everything selected</td></tr>
+<tr><td>Key object</td><td>One object you pick. It turns magenta.</td></tr>
+<tr><td>Axes origin</td><td>The origin of the drawing axes</td></tr>
+</table>
+<p>For the last three, select your objects and click a part of the wheel. Point at a part first to see the result.</p>
+<img src="wheel-diagram.png" alt="The wheel: red for left, center and right, green for front, center and back, blue for bottom, middle and top. Below it are the Axes and Measure buttons.">
+<img src="align-selection.png" alt="Three boxes inside the magenta selection box, with an orange outline of the result">
+
+<h3>The two buttons under the wheel</h3>
+<ul>
+<li><b>Axes</b> sets which way is left, front and up: the drawing axes, the world, or the key object.</li>
+<li><b>Measure</b> sets what is lined up: the real edges of an object, or its own origin. Use <b>Real edges</b> unless you have a reason not to.</li>
+</ul>
+
+<h2 id="distribute">Distribute</h2>
+<ol>
+<li>Select three or more objects. Two are enough for an exact gap.</li>
+<li>Click <b>Distribute</b> and press <kbd>Tab</kbd> until the wheel shows the spacing you want.</li>
+<li>Click the <b class="red">red</b>, <b class="green">green</b> or <b class="blue">blue</b> part to space along that axis.</li>
+</ol>
+<p>The outer two objects stay put. With an exact gap, only the first one does.</p>
+<img src="distribute-diagram.png" alt="Rows of boxes: before, equal gaps, exact gap, low edges, centers and high edges">
+<h3>Typing a gap</h3>
+<p>Type a length such as <kbd>600mm</kbd> and press <kbd>Enter</kbd>, then click an axis. Type another length right after to adjust it. Zero makes objects touch, and a negative length overlaps them.</p>
+
+<h2 id="keys">Keys and mouse</h2>
+<table>
+<tr><th>Key or click</th><th>What it does</th></tr>
+<tr><td><kbd>Tab</kbd> over an object</td><td>Next face, line, center or endpoint (Faces and lines)</td></tr>
+<tr><td><kbd>Tab</kbd> over empty space</td><td>Next option on the wheel</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Back to the previous one, in both cases</td></tr>
+<tr><td>Click the center of the wheel</td><td>Next option</td></tr>
+<tr><td>Drag the center of the wheel</td><td>Move the wheel</td></tr>
+<tr><td><kbd>&rarr;</kbd> <kbd>&larr;</kbd> <kbd>&uarr;</kbd></td><td>Step through the <b class="red">red</b>, <b class="green">green</b> or <b class="blue">blue</b> parts</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Do what is highlighted on the wheel</td></tr>
+<tr><td>Click an object (wheel, Distribute)</td><td>Add it to the selection, or take it out</td></tr>
+<tr><td>Double-click a loose face (wheel, Distribute)</td><td>Take its whole shape</td></tr>
+<tr><td>Right-click</td><td>Every option by name, help and version</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>New reference or key object, then exit</td></tr>
+</table>
+
+<h2 id="trouble">When it says no</h2>
+<p>The message appears by the wheel, and anything it can't move stays where it was.</p>
+<table>
+<tr><th>Message</th><th>What to do</th></tr>
+<tr><td>It can not be made parallel to the reference without tilting it</td><td>Objects always stay upright. Rotate it yourself first, or pick another face with Tab.</td></tr>
+<tr><td>That is part of the reference object</td><td>Both clicks are on the same group. Open the group first to stretch its faces.</td></tr>
+<tr><td>That is outside the group you are editing</td><td>Close the group you have open.</td></tr>
+<tr><td>That would flatten the shape or turn it inside out</td><td>The face would pass the opposite side. Pick another reference, or select the whole shape and use the wheel.</td></tr>
+<tr><td>Extending it would bend the faces beside it</td><td>The face is split, or you clicked an edge of a solid. Erase the dividing line, or click the whole face.</td></tr>
+<tr><td>Its sides run almost along the reference</td><td>The sides would hardly ever meet it. Pick another reference.</td></tr>
+<tr><td>Select at least 2 (or 3) objects or loose shapes</td><td>Loose faces that touch count as one. Group one of them if you need two.</td></tr>
+<tr><td>The reference has changed. Click it again.</td><td>The reference moved or was rebuilt after you clicked it.</td></tr>
+<tr><td>An object is locked, or follows its stair, walls or ground</td><td>Unlock it, or move the object it follows.</td></tr>
+</table>
+<h3>Other things to know</h3>
+<ul>
+<li><b>No outline before the click:</b> with very large selections the preview is skipped to keep SketchUp quick. The click still works.</li>
+<li><b>Objects line up in the wrong place:</b> check that <b>Measure</b> is set to <b>Real edges</b>.</li>
+<li><b>Objects do not stay locked together</b> afterwards. SketchUp has no constraints for that.</li>
+</ul>
+
+<h2 id="shortcuts">Your own shortcuts</h2>
+<p>Every wheel command is also in <b>Extensions &gt; JNR Align &amp; Distribute &gt; Direct commands</b>. To give one a key, open <b>Window &gt; Preferences &gt; Shortcuts</b> (on a Mac, <b>SketchUp &gt; Settings &gt; Shortcuts</b>) and search for "Align" or "Distribute".</p>
+<p>To see your version, choose <b>Extensions &gt; JNR Align &amp; Distribute &gt; About</b>.</p>
+</main>
+</body>
+</html>
