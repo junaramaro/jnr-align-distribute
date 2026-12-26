@@ -36,6 +36,8 @@ module JNR
         return nil unless entity.is_a?(Sketchup::Group)
         all = entity.attribute_dictionaries
         return nil if all.nil?
+        # Its line or faces are being changed by hand. Changing a setting now would lose that. See rule.md, section 6.
+        return nil if Guards.open_to_edit?(entity)
         return Stair.new(model, entity, open) if all[STAIR] && stairs? && JNRStair::Store.stair?(entity)
         Rail.new(model, entity, open) if all[Guards::RAILING] && railings? && JNRRailing::Store.railing?(entity)
       end

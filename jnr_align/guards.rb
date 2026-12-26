@@ -54,7 +54,14 @@ module JNR
         maker && "is drawn by #{maker}, which would undo the change."
       end
 
+      # True while a railing shows its line, or a stair its faces, to be changed by hand. JNR Stair and
+      # Railing reads those again when the group is closed, so moving them is kept. See rule.md, section 6.
+      def open_to_edit?(entity)
+        %w[JNR_Stair JNR_Railing].any? { |name| entity.get_attribute(name, 'editing') }
+      end
+
       def drawn_by(entity)
+        return nil if open_to_edit?(entity)
         [entity, entity.respond_to?(:definition) ? entity.definition : nil].compact.each do |e|
           found = (e.attribute_dictionaries || []).map(&:name).find { |n| Faces::DRAWN_BY.key?(n) }
           return Faces::DRAWN_BY[found] if found
