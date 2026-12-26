@@ -106,13 +106,16 @@ it. Zero makes objects touch, and a negative length overlaps them.
 
 ## Install
 
-1. Download `dist/jnr_align_1.9.1.rbz`.
+1. Download `dist/jnr_align_1.9.2.rbz`.
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
 The extension is not signed. If it does not load, change the loading policy with the gear
 icon in Extension Manager. **About JNR Align & Distribute** in the same menu shows the
 version you are using, and **Help** opens the built-in guide.
+
+To update later, choose **Extensions > JNR Align & Distribute > Update from file** and pick
+the new `.rbz`.
 
 Needs SketchUp 2020 or newer.
 
@@ -155,7 +158,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 156 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # 165 checks, removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.

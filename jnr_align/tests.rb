@@ -63,6 +63,7 @@ module JNR
         check('about shows the version', AlignDistribute.about_text.include?(VERSION), true)
         page = File.read(File.join(DIR, 'help', 'index.html'), encoding: 'UTF-8')
         check('help has all its pictures', page.scan(/src="([^"]+)"/).flatten.reject { |f| File.file?(File.join(DIR, 'help', f)) }, [])
+        updates
         check('help links lead somewhere', page.scan(/href="#([^"]+)"/).flatten.reject { |id| page.include?("id=\"#{id}\"") }, [])
         check('same place', Engine.equal_gaps(items([0, 1], [0, 1], [0, 1])), [0, 0, 0])
       end
@@ -840,6 +841,47 @@ module JNR
         yield
       ensure
         Keys.pretend = nil
+      end
+
+      # A small zip archive, as an .rbz is.
+      def archive(files)
+        body = ''.b
+        list = ''.b
+        files.each do |name, text|
+          packed = Zlib::Deflate.new(9, -Zlib::MAX_WBITS).deflate(text, Zlib::FINISH)
+          sizes = [Zlib.crc32(text), packed.bytesize, text.bytesize, name.bytesize]
+          start = body.bytesize
+          body << [0x04034b50, 20, 0, 8, 0, 0, *sizes, 0].pack('VvvvvvVVVvv') << name << packed
+          list << [0x02014b50, 20, 20, 0, 8, 0, 0, *sizes, 0, 0, 0, 0, 0, start].pack('VvvvvvvVVVvvvvvVV') << name
+        end
+        body + list + [0x06054b50, 0, 0, files.length, files.length, list.bytesize, body.bytesize, 0].pack('VvvvvVVv')
+      end
+
+      # Update from file: what it accepts and what it refuses, without installing anything.
+      def updates
+        good = { 'jnr_align.rb' => "VERSION = '9.10.2'.freeze", 'jnr_align/main.rb' => 'x' * 500 }
+        path = File.join(Sketchup.temp_dir, "jnr_align_check_#{Process.pid}.rbz")
+        version = lambda do |data|
+          File.binwrite(path, data)
+          begin
+            Update.version_in(path)
+          rescue Problem => e
+            e.message
+          end
+        end
+        check('update reads the version', version.call(archive(good)), '9.10.2')
+        check('update refuses another extension', version.call(archive('other.rb' => 'x')).include?('different'), true)
+        check('update refuses strangers', version.call(archive(good.merge('other.rb' => 'x'))).include?('other.rb'), true)
+        check('update refuses half a file', version.call(archive(good)[0, 200]).include?('damaged'), true)
+        broken = archive(good)
+        broken.setbyte(50, broken.getbyte(50) ^ 255)
+        check('update refuses a changed file', version.call(broken).include?('damaged'), true)
+        check('update refuses no archive', version.call('hello').include?('damaged'), true)
+        check('newer needs no question', Update.question_for('1.9.2', '1.10.0'), nil)
+        check('older asks', Update.question_for('1.10.0', '1.9.2').include?('older'), true)
+        check('same asks', Update.question_for('1.9.2', '1.9.2').include?('already'), true)
+      ensure
+        File.delete(path) if path && File.exist?(path)
       end
 
       # A fault in one event is reported once and the tool goes on.
