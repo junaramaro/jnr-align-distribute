@@ -102,6 +102,10 @@ selection, a picked face, a key object, or the axes origin. All but the first us
   **Picked face** and click the wall. Red then runs along it and green goes through it. This
   works for Distribute too.
 
+![Three cabinets in front of a wall outlined in magenta, and orange outlines showing each of them against it](docs/images/align-picked-face.png)
+
+![Red, green and blue axes on an angled wall, and four cabinets along it with an outline showing equal gaps](docs/images/distribute-picked-axes.png)
+
 ```mermaid
 flowchart LR
   A[Click a face or line] --> B{What for?}
@@ -124,7 +128,7 @@ it. Zero makes objects touch, and a negative length overlaps them.
 
 ## Install
 
-1. Download `dist/jnr_align_1.10.0.rbz`.
+1. Download [jnr_align_1.10.0.rbz](https://github.com/junaramaro/jnr-align-distribute/raw/main/dist/jnr_align_1.10.0.rbz).
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
