@@ -160,6 +160,7 @@ module JNR
         measuring(model)
         revit_align(model)
         loose(model)
+        picked(model)
         partners(model)
         tools(model, d, e, f)
       end
@@ -841,6 +842,134 @@ module JNR
         yield
       ensure
         Keys.pretend = nil
+      end
+
+      # A clicked face or line as the axes of the wheel, and as what a whole selection lines up with.
+      def picked(model)
+        root = model.active_entities
+        kept = [Picked.axes, Picked.plane]
+        items = [[10, 14], [30, 40], [-9, -4]].map { |lo, hi| Engine::Item.new(nil, lo, hi) }
+        check('to a plane, near sides', Engine.to_plane(items, 'lo', 5, false), [-5, -25, 9])
+        check('to a plane, centers', Engine.to_plane(items, 'mid', 5, false), [-7, -30, 11.5])
+        check('to a plane, far sides', Engine.to_plane(items, 'hi', 5, false), [-9, -35, 14])
+        check('to a plane, together', Engine.to_plane(items.first(2), 'lo', 5, true), [-5, -5])
+
+        # A wall turned 30 degrees, with its front looking to the objects.
+        turn = Geom::Transformation.translation([20_000, 0, 0]) * Geom::Transformation.rotation(ORIGIN, Z_AXIS, 30.degrees)
+        wall = root.add_group
+        slab = wall.entities.add_face([0, 0, 0], [300, 0, 0], [300, 0, 100], [0, 0, 100])
+        slab.pushpull(slab.normal.y > 0 ? -6 : 6)
+        wall.transform!(turn)
+        along = X_AXIS.transform(turn)
+        across = Y_AXIS.transform(turn)
+        front = wall.entities.grep(Sketchup::Face).find { |f| f.normal.y.abs > 0.9 && f.vertices.all? { |v| v.position.y.to_f.abs < 0.001 } }
+        face = Faces.spot(front, wall.transformation, wall, [wall])
+        frame = Picked.new(face, model).frame
+        check('axes of a wall', [Commands.dot(frame.xaxis, along).abs, Commands.dot(frame.yaxis, across).abs, frame.zaxis.z.to_f], [1, 1, 1])
+        check('red keeps pointing right', Commands.dot(frame.xaxis, model.axes.xaxis) > 0, true)
+
+        Picked.axes = Picked.new(face, model)
+        Settings['axes'] = 'picked'
+        Settings['measure'] = 'geometry'
+        Settings['reference'] = 'selection'
+        three = [[10, 40, 10], [90, 70, 20], [210, 55, 10]].map do |x, y, size|
+          g = box(root, 0, 0, 0, size)
+          g.transform!(turn * Geom::Transformation.translation([x, y, 0]))
+          g
+        end
+        use(model, *three)
+        act(model, 'distribute', 0, 'gaps')
+        spans = three.map { |g| reach(g, along) }
+        check('equal gaps along a wall', [spans[1][0] - spans[0][1]], [spans[2][0] - spans[1][1]])
+        before = three.map { |g| reach(g, along) }
+        act(model, 'align', 1, 'lo')
+        check('aligned square to a wall', three.map { |g| reach(g, across)[0] }.uniq { |v| v.round(4) }.length, 1)
+        check('without moving along it', three.map { |g| reach(g, along) }.flatten, before.flatten)
+        Picked.axes = nil
+        refuses('axes that were not picked') { act(model, 'align', 1, 'lo') }
+        Settings['axes'] = 'world'
+
+        to = Commands::TO_PLANE
+        at = Commands.dot(face.point, across)
+        three.each_with_index { |g, i| g.transform!(Geom::Transformation.translation([across.x * i * 9, across.y * i * 9, 0])) }
+        refuses('no face picked') { act(model, 'align', to, 'lo') }
+        Picked.plane = Picked.plane_from(face)
+        Settings['move'] = 'together'
+        apart = three.map { |g| reach(g, across)[0] }
+        act(model, 'align', to, 'lo')
+        now = three.map { |g| reach(g, across)[0] }
+        check('together keeps the spacing', now.map { |v| v - now[0] }, apart.map { |v| v - apart[0] })
+        check('together touches the wall', [now.min], [at])
+        Settings['move'] = 'each'
+        use(model, wall, *three)
+        act(model, 'align', to, 'lo')
+        check('each touches the wall', three.map { |g| reach(g, across)[0] }, [at] * 3)
+        act(model, 'align', to, 'mid')
+        check('each centered on the face', three.map { |g| reach(g, across).inject(:+) / 2 }, [at] * 3)
+        three[1].locked = true
+        Settings['move'] = 'together'
+        three.each { |g| g.transform!(Geom::Transformation.translation([across.x * 5, across.y * 5, 0])) unless g.locked? }
+        refuses('together with one locked') { act(model, 'align', to, 'lo') }
+        three[1].locked = false
+        Settings['move'] = 'each'
+
+        wall.transform!(Geom::Transformation.translation([0, 0, 1]))
+        check('a face that moved is forgotten', Picked.plane, nil)
+        line = root.add_line([20_000, -500, 0], [20_100, -500, 0])
+        up = root.add_line([20_000, -500, 0], [20_000, -500, 90])
+        still = Geom::Transformation.new
+        Picked.plane = Picked.plane_from(Faces.spot(line, still, nil, []))
+        use(model, three[0], line)
+        act(model, 'align', to, 'lo')
+        check('up to a line', [reach(three[0], Y_AXIS)[0]], [-500])
+        refuses('an upright line') { Picked.plane_from(Faces.spot(up, still, nil, [])) }
+        slope = Faces::Spot.new(:face, ORIGIN, Geom::Vector3d.new(-1, 0, 2).normalize, [ORIGIN], nil, [], line, still)
+        check('axes of a slope', Picked.new(slope, model).frame.zaxis.samedirection?(slope.dir), true)
+        picking(model, three)
+      ensure
+        Picked.axes, Picked.plane = kept
+      end
+
+      # Picking through the real events: over the mouse, a click, and Esc back again.
+      def picking(model, objects)
+        view = model.active_view
+        camera = view.camera
+        kept = Wheel.place
+        Wheel.place = [10, 10]
+        block = box(model.active_entities, 0, 0, 80_000, 40)
+        view.camera = Sketchup::Camera.new([20, 20, 80_300], [20, 20, 80_040], Y_AXIS)
+        spot = view.screen_coords(Geom::Point3d.new(23, 17, 80_040))
+        at = [spot.x.to_f, spot.y.to_f]
+        Picked.axes = Picked.plane = nil
+        Settings['axes'] = 'world'
+        use(model, *objects)
+        tool = AlignTool.new
+        tool.activate
+        tool.choose('plane')
+        tool.refresh
+        check('asks for a face', [tool.picking, tool.status.include?('Click the face')], [:plane, true])
+        tool.onMouseMove(0, *at, view)
+        tool.onLButtonDown(0, *at, view)
+        check('the click picks it', [tool.picking, Picked.plane.nil?, model.selection.length], [nil, false, objects.length])
+        check('three ways to line up', tool.instance_variable_get(:@wheel).segments.map(&:id), %w[lo mid hi])
+        tool.aim(0)
+        check('it previews', tool.preview.length, objects.length)
+        tool.onCancel(0, view)
+        check('Esc asks for another', tool.picking, :plane)
+        tool.choose('selection')
+        tool.cycle_pill(0) until Settings['axes'] == 'picked'
+        tool.refresh
+        check('axes ask for a face', tool.picking, :axes)
+        tool.onMouseMove(0, *at, view)
+        tool.onLButtonDown(0, *at, view)
+        check('the axes follow it', [tool.picking, Picked.axes.nil?], [nil, false])
+        2.times { tool.onCancel(0, view) }
+        check('Esc goes back to the drawing axes', Settings['axes'], 'model')
+      ensure
+        tool.deactivate(view) if tool
+        view.camera = camera
+        Wheel.place = kept
+        block.erase! if block && block.valid?
       end
 
       # A small zip archive, as an .rbz is.

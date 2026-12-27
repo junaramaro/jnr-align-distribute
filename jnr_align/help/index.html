@@ -131,16 +131,25 @@ b.red, b.green, b.blue { font-weight: 600; }
 <tr><th>Align to</th><th>What stays put</th></tr>
 <tr><td>Faces and lines</td><td>The face or line you click first</td></tr>
 <tr><td>Selection</td><td>The outer edges of everything selected</td></tr>
+<tr><td>Picked face</td><td>A face or level line you click once. Everything selected lines up with it.</td></tr>
 <tr><td>Key object</td><td>One object you pick. It turns magenta.</td></tr>
 <tr><td>Axes origin</td><td>The origin of the drawing axes</td></tr>
 </table>
-<p>For the last three, select your objects and click a part of the wheel. Point at a part first to see the result.</p>
+<p>For the others, select your objects and click a part of the wheel. Point at a part first to see the result.</p>
 <img src="wheel-diagram.png" alt="The wheel: red for left, center and right, green for front, center and back, blue for bottom, middle and top. Below it are the Axes and Measure buttons.">
 <img src="align-selection.png" alt="Three boxes inside the magenta selection box, with an orange outline of the result">
 
+<h3>A whole selection to one face</h3>
+<ol>
+<li>Select your objects and press <kbd>Tab</kbd> over empty space until the wheel says <b>Picked face</b>.</li>
+<li>Click the wall, floor or line. It turns magenta.</li>
+<li>Click <b>Near side</b> on the wheel, and your objects touch the face. <b>Center</b> puts their middle on it, and <b>Far side</b> takes them past it until their other side is level with it.</li>
+</ol>
+<p>The button under the wheel sets how they move. <b>Each object</b> brings every one up to the face. <b>Together</b> moves them as one block and keeps their spacing. Objects are not turned: to turn one, use <b>Faces and lines</b>.</p>
+
 <h3>The two buttons under the wheel</h3>
 <ul>
-<li><b>Axes</b> sets which way is left, front and up: the drawing axes, the world, or the key object.</li>
+<li><b>Axes</b> sets which way is left, front and up: the drawing axes, the world, the key object, or a <b>picked face</b> or line. For an angled wall, choose <b>Picked face</b> and click the wall: red then runs along it and green goes through it. This works for Distribute too.</li>
 <li><b>Measure</b> sets what is lined up: the real edges of an object, or its own origin. Use <b>Real edges</b> unless you have a reason not to.</li>
 </ul>
 
@@ -168,7 +177,7 @@ b.red, b.green, b.blue { font-weight: 600; }
 <tr><td>Click an object (wheel, Distribute)</td><td>Add it to the selection, or take it out</td></tr>
 <tr><td>Double-click a loose face (wheel, Distribute)</td><td>Take its whole shape</td></tr>
 <tr><td>Right-click</td><td>Every option by name, help and version</td></tr>
-<tr><td><kbd>Esc</kbd></td><td>New reference or key object, then exit</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>New reference, picked face or key object, then exit</td></tr>
 </table>
 
 <h2 id="trouble">When it says no</h2>

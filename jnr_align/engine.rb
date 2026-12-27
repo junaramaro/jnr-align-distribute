@@ -27,6 +27,19 @@ module JNR
         items.map { |item| target.at(mode) - item.at(mode) }
       end
 
+      # Brings items up to a plane, each on the side where it is now. mode: 'lo' the near side touches
+      # it, 'hi' the far side, 'mid' the center. together: all move as far, as one block.
+      def to_plane(items, mode, at, together)
+        if together
+          block = Item.new(nil, items.map(&:lo).min, items.map(&:hi).max)
+          return Array.new(items.length, to_plane([block], mode, at, false)[0])
+        end
+        items.map do |item|
+          side = item.mid >= at ? mode : { 'lo' => 'hi', 'hi' => 'lo' }.fetch(mode, mode)
+          at - item.at(side)
+        end
+      end
+
       # Outermost two stay put. The rest get evenly spaced edges or centers.
       def distribute(items, mode)
         order = sorted(items, mode)

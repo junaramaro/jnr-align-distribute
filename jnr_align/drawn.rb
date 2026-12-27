@@ -275,6 +275,8 @@ module JNR
         end
 
         def parts(at, clicked, path)
+          # One made from faces has no width or step depth of its own. It moves whole.
+          return [] if @spec['shape'] || @lay['runs'].to_a.empty?
           p = local(at)
           i = run_at(p, path)
           list = [side(p, i), height(p), finish(p)]

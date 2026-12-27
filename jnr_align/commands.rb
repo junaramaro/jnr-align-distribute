@@ -5,10 +5,10 @@ module JNR
     # Options shared by the tools and the menu commands, kept between sessions.
     module Settings
       SECTION = 'JNR_AlignDistribute'.freeze
-      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0 }.freeze
-      CHOICES = { 'reference' => %w[faces selection key origin], 'spread' => %w[gaps exact lo mid hi],
-                  'axes' => %w[model world key],
-                  'measure' => %w[geometry origin] }.freeze
+      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0, 'move' => 'each' }.freeze
+      CHOICES = { 'reference' => %w[faces selection plane key origin], 'spread' => %w[gaps exact lo mid hi],
+                  'axes' => %w[model world key picked],
+                  'measure' => %w[geometry origin], 'move' => %w[each together] }.freeze
 
       def self.[](name)
         (@values ||= {}).key?(name) ? @values[name] : @values[name] = stored(name)
@@ -36,9 +36,12 @@ module JNR
       LABELS = [
         { 'lo' => 'Left', 'mid' => 'Center', 'hi' => 'Right' },
         { 'lo' => 'Front', 'mid' => 'Center', 'hi' => 'Back' },
-        { 'lo' => 'Bottom', 'mid' => 'Middle', 'hi' => 'Top' }
+        { 'lo' => 'Bottom', 'mid' => 'Middle', 'hi' => 'Top' },
+        { 'lo' => 'Near side', 'mid' => 'Center', 'hi' => 'Far side' }
       ].freeze
-      COLORS = %w[Red Green Blue].freeze
+      COLORS = %w[Red Green Blue Picked].freeze
+      # Not an axis, but toward the picked face. Only the wheel uses it.
+      TO_PLANE = 3
 
       module_function
 
@@ -132,12 +135,14 @@ module JNR
 
       # Works out the moves without touching the model: [[[entity, vector], ...], locked_count, note]
       def plan(model, action, axis, mode, settings = Settings.all, objects = nil)
-        around = key if action == 'align' && settings['reference'] == 'key'
+        around = key if action == 'align' && settings['reference'] == 'key' && axis != TO_PLANE
+        around = plane_for.own if axis == TO_PLANE
         chosen = objects ? objects.select { |e| movable?(e) } : Shape.gather(model.selection, around)
         raise Problem, 'Select some objects, faces or lines first.' if chosen.empty?
         free = Guards.independent(chosen)
         raise Problem, "#{entity_name(chosen[0])} #{Guards.host_reason(chosen[0])}" if free.empty?
         chosen = free
+        return plan_to_plane(chosen, mode, settings) if axis == TO_PLANE
         reference = settings['reference']
         key_object = key_for(model) if (action == 'align' && reference == 'key') || settings['axes'] == 'key'
         origin, direction = frame(model, axis, key_object, settings['axes'])
@@ -171,6 +176,28 @@ module JNR
           note = " Gap is #{length_text(settings['gap'])}."
         end
 
+        hold(items, distances, direction, key_object, note, action == 'align')
+      end
+
+      # Everything chosen up to the picked face or line, in one go.
+      def plan_to_plane(chosen, mode, settings)
+        picked = plane_for
+        own = picked.own
+        chosen -= [own, Partners.host(own)] if own && !own.is_a?(Shape)
+        raise Problem, 'Select the objects to line up with the picked face.' if chosen.empty?
+        extents = Extents.new(settings['measure'])
+        items = chosen.map { |e| item(e, picked.normal, extents) }
+        distances = Engine.to_plane(items, mode, dot(picked.spot.point, picked.normal), settings['move'] == 'together')
+        # As one block, all of them move or none.
+        hold(items, distances, picked.normal, own, '', settings['move'] != 'together')
+      end
+
+      def plane_for
+        Picked.plane || raise(Problem, 'Pick a face or line first.')
+      end
+
+      # Leaves out what may not move. some: the others may still go. Otherwise nothing does.
+      def hold(items, distances, direction, key_object, note, some)
         moving = items.zip(distances).reject { |_, d| d.abs < TOLERANCE }
         held = []
         vectors = []
@@ -181,7 +208,7 @@ module JNR
         end
         vectors, crushed = Shape.hold_crushed(vectors)
         held += crushed.map { |e| [e, 'would be flattened or turned inside out.'] }
-        if action != 'align' && !held.empty?
+        if !some && !held.empty?
           raise Problem, "#{entity_name(held[0][0])} #{held[0][1]} It would have to move, so nothing was changed."
         end
         note = " #{entity_name(held[0][0])} #{held[0][1]}#{note}" unless held.empty?
@@ -191,7 +218,7 @@ module JNR
       # A loose shape can not move away from a key it shares corners with.
       def joined_reason(entity, key_object)
         return nil unless entity.is_a?(Shape) && key_object.is_a?(Shape)
-        entity.joined?(key_object) ? 'is joined to the key object, so it stays.' : nil
+        entity.joined?(key_object) ? 'is joined to the reference, so it stays.' : nil
       end
 
       def item(entity, direction, extents)
@@ -212,11 +239,19 @@ module JNR
         system =
           case axes
           when 'world' then Geom::Transformation.new
+          when 'picked' then return picked_frame(model, axis)
           when 'key' then key_object.respond_to?(:transformation) ? key_object.transformation : Geom::Transformation.new
           else model.axes.transformation
           end
         direction = [system.xaxis, system.yaxis, system.zaxis][axis]
         [system.origin, direction.normalize]
+      end
+
+      # Only the directions come from what was picked. The origin stays that of the drawing axes.
+      def picked_frame(model, axis)
+        picked = Picked.axes
+        raise Problem, 'Open Align or Distribute and pick a face or line for the axes first.' unless picked
+        [model.axes.origin, [picked.frame.xaxis, picked.frame.yaxis, picked.frame.zaxis][axis].normalize]
       end
 
       def dot(a, b)

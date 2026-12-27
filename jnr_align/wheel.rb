@@ -12,7 +12,7 @@ module JNR
       OUTER = 90
       PILL = [176, 24].freeze
       TARGET = [220, 0, 150].freeze # magenta, so it can not be taken for the red axis
-      AXIS_COLORS = [[196, 40, 32], [34, 130, 52], [38, 86, 200]].freeze
+      AXIS_COLORS = [[196, 40, 32], [34, 130, 52], [38, 86, 200], TARGET].freeze
 
       class << self
         # Where the user last left it, shared by both tools until SketchUp closes.
@@ -132,7 +132,7 @@ module JNR
           [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map do |px, py|
             u = (px - 10) * s
             v = (py - 10) * s
-            u, v = v, -u unless segment.axis.zero?
+            u, v = v, -u if [1, 2].include?(segment.axis)
             Geom::Point3d.new(middle.x + u, middle.y + v, 0)
           end
         end

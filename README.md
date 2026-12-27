@@ -77,7 +77,7 @@ sides run almost along the reference and would hardly ever meet it. Take care wh
 ### The wheel
 
 Press Tab over empty space to change what you align to: faces and lines, the whole
-selection, a key object, or the axes origin. The last three use the wheel.
+selection, a picked face, a key object, or the axes origin. All but the first use the wheel.
 
 ![The wheel with its segments: red for left, center and right, green for front, center and back, blue for bottom, middle and top](docs/images/wheel-diagram.png)
 
@@ -85,12 +85,30 @@ selection, a key object, or the axes origin. The last three use the wheel.
 |---|---|
 | Faces and lines | The face or line you click first |
 | Selection | The outer edges of everything selected |
+| Picked face | A face or level line you click once, for the whole selection |
 | Key object | One object you pick |
 | Axes origin | The origin of the drawing axes |
 
 ![Three boxes with the magenta selection box and the preview of Align Front](docs/images/align-selection.png)
 
 ![A box tinted magenta as the key object, and two others previewed at its height](docs/images/align-key-object.png)
+
+### Faces and lines with the wheel
+
+- **A whole selection to one face.** Choose **Picked face**, click a wall, floor or line, then
+  click the near side to make everything touch it, or the center or far side. Each object
+  goes up to it, or all move together and keep their spacing.
+- **Red, green and blue along an angled wall.** Set the **Axes** button under the wheel to
+  **Picked face** and click the wall. Red then runs along it and green goes through it. This
+  works for Distribute too.
+
+```mermaid
+flowchart LR
+  A[Click a face or line] --> B{What for?}
+  B -- Align to: Picked face --> C[The whole selection<br/>lines up with it]
+  B -- Axes: Picked face --> D[Red, green and blue<br/>follow it]
+  D --> E[Align or Distribute<br/>along an angled wall]
+```
 
 ## Distribute
 
@@ -106,7 +124,7 @@ it. Zero makes objects touch, and a negative length overlaps them.
 
 ## Install
 
-1. Download `dist/jnr_align_1.9.2.rbz`.
+1. Download `dist/jnr_align_1.10.0.rbz`.
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
@@ -158,7 +176,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 165 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # 193 checks, removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.

@@ -318,6 +318,13 @@ module JNR
 
       attr_accessor :reference
 
+      # What the mouse is on, for tools that only want something picked.
+      attr_reader :under
+
+      def show(view, spot, rgb)
+        mark(view, spot, rgb)
+      end
+
       # Why this target can't be aligned, or nil if it can.
       def refusal(view, target)
         return target.part.problem(@reference) if target.part

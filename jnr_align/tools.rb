@@ -41,13 +41,14 @@ module JNR
     class WheelTool
       TAB = 9
       ARROWS = { VK_RIGHT => 0, VK_LEFT => 1, VK_UP => 2 }.freeze
-      AXES = { 'model' => 'Drawing', 'world' => 'World', 'key' => 'Key object' }.freeze
+      AXES = { 'model' => 'Drawing', 'world' => 'World', 'key' => 'Key object', 'picked' => 'Picked face' }.freeze
       MEASURES = { 'geometry' => 'Real edges', 'origin' => 'Object origins' }.freeze
 
       def activate
         @wheel = Wheel.new
+        @finder = Faces.new
         @hot = @focus = @under = @grab = nil
-        Settings['axes'] = 'model' if Settings['axes'] == 'key' && !key_here?
+        Settings['axes'] = 'model' if (Settings['axes'] == 'key' && !key_here?) || (Settings['axes'] == 'picked' && !Picked.axes)
         started
         attach
         refresh
@@ -95,6 +96,7 @@ module JNR
       # Drops everything worked out from the model.
       def forget
         @plan = @lines = @chosen = @box = nil
+        @finder.changed if @finder
       end
 
       def freshen
@@ -167,7 +169,7 @@ module JNR
 
       # Whether a double-click on a loose face means everything it is joined to.
       def whole_shapes?
-        true
+        !picking
       end
 
       def take_whole(view, found)
@@ -203,13 +205,30 @@ module JNR
         true
       end
 
-      def tab(_view, back = false)
-        cycle(back)
+      def tab(view, back = false)
+        return cycle(back) unless picking && @finder.next_choice(back)
+        view.tooltip = @finder.current
+        :kept
+      end
+
+      # What the next click on a face or line is for: :axes, or nil when it is an ordinary click.
+      def picking
+        :axes if Settings['axes'] == 'picked' && Picked.axes.nil?
+      end
+
+      def pick(spot)
+        Picked.axes = Picked.new(spot)
+      end
+
+      # What the wheel shows meanwhile.
+      def dress_picking
+        @wheel.segments = []
+        @wheel.face = Wheel::Face.new(picking == :axes ? 'Axes from' : 'Align to', @finder.current || 'Face or line', @finder.current ? 'Tab: next' : 'Click one')
       end
 
       # Arrow keys walk through the segments of one axis: right red, left green, up blue.
       def aim(axis)
-        choices = @wheel.segments.select { |g| g.axis == axis }.sort_by { |g| %w[lo mid hi].index(g.id) || 0 }
+        choices = @wheel.segments.select { |g| g.axis == axis || g.axis == Commands::TO_PLANE }.sort_by { |g| %w[lo mid hi].index(g.id) || 0 }
         now = choices.index(@focus)
         @focus = choices[now ? (now + 1) % choices.length : 0]
         @hot = [:segment, @focus]
@@ -228,8 +247,16 @@ module JNR
         view.model.select_tool(nil)
       end
 
+      # Esc first gives up a picked face for the axes, then goes back to the drawing axes.
       def step_back
-        false
+        return false unless axes_used? && Settings['axes'] == 'picked'
+        Picked.axes ? Picked.axes = nil : Settings['axes'] = 'model'
+        @focus = nil
+        true
+      end
+
+      def axes_used?
+        true
       end
 
       # ---- right-click has every option by name
@@ -245,13 +272,19 @@ module JNR
 
       def extra_menu(menu)
         menu.add_separator
-        axes_choices.each do |value|
-          check_item(menu, "Axes: #{AXES[value]}", Settings['axes'] == value) { Settings['axes'] = value }
-        end
+        first_menu(menu)
         menu.add_separator
         MEASURES.each do |value, label|
           check_item(menu, "Measure: #{label}", Settings['measure'] == value) { Settings['measure'] = value }
         end
+      end
+
+      def first_menu(menu)
+        axes_choices.each do |value|
+          check_item(menu, "Axes: #{AXES[value]}", Settings['axes'] == value) { Settings['axes'] = value }
+        end
+        return unless Settings['axes'] == 'picked' && Picked.axes
+        check_item(menu, 'Axes: pick another face or line', false) { Picked.axes = nil }
       end
 
       def check_item(menu, label, on)
@@ -279,6 +312,7 @@ module JNR
       def cycle_pill(index)
         name, choices = index.zero? ? ['axes', axes_choices] : ['measure', MEASURES.keys]
         Settings[name] = choices[(choices.index(Settings[name]).to_i + 1) % choices.length]
+        @focus = nil
       end
 
       # Only offer the key object's axes when there is one to use.
@@ -296,22 +330,44 @@ module JNR
 
       # True if something else is under the mouse than before. Same for leave_model.
       def hover_model(view, x, y)
+        return hover_pick(view, x, y) if picking
         before = @under
         @under = Pick.object(view, x, y)
         @under != before
       end
 
+      def hover_pick(view, x, y)
+        @under = nil
+        changed = @finder.hover(view, x, y)
+        view.tooltip = @finder.current.to_s
+        dress if changed
+        changed
+      end
+
       def leave_model
         before = @under
         @under = nil
-        !before.nil?
+        return !before.nil? unless @finder.leave
+        dress
+        true
       end
 
       # Clicking an object adds it to the selection, or takes it out.
       def click_model(view, x, y)
+        return click_pick(view, x, y) if picking
         found = Pick.object(view, x, y)
         return if found.nil?
         view.model.selection.toggle(found)
+      end
+
+      def click_pick(view, x, y)
+        @finder.hover(view, x, y)
+        spot = @finder.under
+        return say('Click a face or line.', true) unless spot
+        pick(spot)
+        @finder = Faces.new
+      rescue Problem => e
+        say(e.message, true)
       end
 
       def apply(segment)
@@ -353,8 +409,12 @@ module JNR
         model = Sketchup.active_model
         key = Commands.key if key_here?
         return true if key.nil? && Settings['axes'] == 'key'
-        direction = Commands.frame(model, @focus.axis, key, Settings['axes'])[1]
+        direction = way(model, key)
         Extents.quick?(chosen + [key].compact, direction)
+      end
+
+      def way(model, key)
+        Commands.frame(model, @focus.axis, key, Settings['axes'])[1]
       end
 
       # ---- drawing
@@ -376,7 +436,7 @@ module JNR
 
       def getExtents
         freshen
-        return @box if @box
+        return @box if @box && !picking
         points = extent_points
         @box = Geom::BoundingBox.new
         @box.add(points) unless points.empty?
@@ -384,7 +444,7 @@ module JNR
       end
 
       def extent_points
-        preview_lines
+        preview_lines + @finder.points
       end
 
       MOST_SHOWN = 500
@@ -399,8 +459,22 @@ module JNR
         view.line_stipple = ''
         outline(view, @under, 'orange', 2) if @under
         draw_model(view)
+        picking ? @finder.draw(view) : draw_picked_axes(view)
         lines(view, preview_lines, 'orange', 2)
         @wheel.draw(view, @hot)
+      end
+
+      # Short axes on the picked face, to show which way red, green and blue go now.
+      def draw_picked_axes(view)
+        return unless axes_used? && Settings['axes'] == 'picked' && Picked.axes
+        at = Faces.middle(Picked.axes.spot.outline)
+        long = view.pixels_to_model(70 * @wheel.scale, at)
+        frame = Picked.axes.frame
+        view.line_width = 4
+        [frame.xaxis, frame.yaxis, frame.zaxis].each_with_index do |way, i|
+          view.drawing_color = Sketchup::Color.new(*Wheel::AXIS_COLORS[i])
+          view.draw(GL_LINES, at, at.offset(way, long))
+        end
       end
 
       # SketchUp shows the selection itself.
@@ -421,6 +495,10 @@ module JNR
         ["Axes: #{AXES[Settings['axes']]}", "Measure: #{MEASURES[Settings['measure']]}"]
       end
 
+      def picking_status
+        "Click the face or line that red, green and blue should follow  |  Tab: next face or line  |  Esc: drawing axes"
+      end
+
       def selected_text
         count = chosen.length
         count.zero? ? 'Click objects or loose faces to select them, double-click for a whole loose shape' : "#{Commands.count(count, 'object')} selected, click to add or remove"
@@ -430,7 +508,8 @@ module JNR
     class AlignTool < WheelTool
       prepend Careful
 
-      OPTIONS = { 'faces' => 'Faces and lines', 'selection' => 'Selection', 'key' => 'Key object', 'origin' => 'Axes origin' }.freeze
+      OPTIONS = { 'faces' => 'Faces and lines', 'selection' => 'Selection', 'plane' => 'Picked face', 'key' => 'Key object', 'origin' => 'Axes origin' }.freeze
+      MOVES = { 'each' => 'Each object', 'together' => 'Together' }.freeze
       # Laid out so left is left, right is right, and bottom to top climbs.
       LAYOUT = [[0, 'lo'], [0, 'mid'], [0, 'hi'], [1, 'hi'], [1, 'mid'], [1, 'lo'], [2, 'lo'], [2, 'mid'], [2, 'hi']].freeze
 
@@ -453,7 +532,7 @@ module JNR
       end
 
       def warning
-        return '' unless option == 'origin'
+        return '' unless option == 'origin' && !picking
         view = Sketchup.active_model.active_view
         origin = Commands.frame(view.model, 0, Settings['axes'] == 'key' ? Commands.key : nil, Settings['axes'])[0]
         spot = view.screen_coords(origin)
@@ -466,6 +545,45 @@ module JNR
         return super unless faces? && @faces.next_choice(back)
         view.tooltip = @faces.hint(view)
         :kept
+      end
+
+      # Picking a face for the selection comes before anything about the axes.
+      def picking
+        return nil if faces?
+        return Picked.plane ? nil : :plane if plane?
+        super
+      end
+
+      def pick(spot)
+        return super unless picking == :plane
+        Picked.plane = Picked.plane_from(spot)
+      end
+
+      def plane?
+        option == 'plane'
+      end
+
+      def axes_used?
+        !faces? && !plane?
+      end
+
+      def way(model, key)
+        plane? ? Picked.plane.normal : super
+      end
+
+      def pills
+        plane? ? ["Move: #{MOVES[Settings['move']]}", super[1]] : super
+      end
+
+      def cycle_pill(index)
+        return super unless plane? && index.zero?
+        Settings['move'] = Settings['move'] == 'each' ? 'together' : 'each'
+      end
+
+      def first_menu(menu)
+        return super unless plane?
+        MOVES.each { |value, label| check_item(menu, "Move: #{label}", Settings['move'] == value) { Settings['move'] = value } }
+        check_item(menu, 'Pick another face or line', false) { Picked.plane = nil } if Picked.plane
       end
 
       def forget
@@ -490,13 +608,21 @@ module JNR
           end
         @wheel.pills = faces? ? [] : pills
         @wheel.segments = faces? ? [] : segments
+        return dress_picking if picking
         return unless @focus
         @wheel.face = Wheel::Face.new('Align', Commands::LABELS[@focus.axis][@focus.id], Commands::COLORS[@focus.axis])
       end
 
       def segments
+        return plane_segments if plane?
         @segments ||= LAYOUT.each_with_index.map do |(axis, mode), i|
           Wheel::Segment.new(mode, axis, -60 + i * 40, 40, "align_#{mode}")
+        end
+      end
+
+      def plane_segments
+        @plane_segments ||= %w[lo mid hi].each_with_index.map do |mode, i|
+          Wheel::Segment.new(mode, Commands::TO_PLANE, -60 + (i - 1) * 120, 120, "align_#{mode}")
         end
       end
 
@@ -523,6 +649,7 @@ module JNR
         if faces?
           text, problem = @faces.click(view, x, y)
           say(text, problem)
+        elsif picking then super
         elsif option == 'key' && (!key_here? || view.model.selection.empty?)
           pick_key(view, x, y)
         else
@@ -539,7 +666,7 @@ module JNR
       end
 
       def whole_shapes?
-        !faces?
+        super && !faces?
       end
 
       # Right after picking a loose key, a double-click makes the whole shape the key.
@@ -555,6 +682,13 @@ module JNR
 
       def step_back
         return @faces.reset if faces?
+        if plane?
+          return false unless Picked.plane
+          Picked.plane = nil
+          @focus = nil
+          return true
+        end
+        return true if super
         return false unless option == 'key' && key_here?
         Commands.key = nil
         Settings['axes'] = 'model' if Settings['axes'] == 'key'
@@ -562,7 +696,7 @@ module JNR
       end
 
       def extent_points
-        super + @faces.points + (option == 'selection' ? whole : [])
+        super + @faces.points + (option == 'selection' && !picking ? whole : [])
       end
 
       # What the mouse is on changes without a refresh, so faces are never kept.
@@ -575,8 +709,9 @@ module JNR
         case option
         when 'faces' then @faces.draw(view)
         when 'key' then draw_key(view) if key_here?
-        when 'selection' then lines(view, whole, Sketchup::Color.new(*Wheel::TARGET), 4)
-        when 'origin' then draw_origin(view)
+        when 'plane' then @finder.show(view, Picked.plane.spot, Wheel::TARGET) if Picked.plane
+        when 'selection' then lines(view, picking ? [] : whole, Sketchup::Color.new(*Wheel::TARGET), 4)
+        when 'origin' then draw_origin(view) unless picking
         end
       end
 
@@ -629,12 +764,14 @@ module JNR
 
       def status
         return "#{@faces.prompt}  |  Tab: next face, line, center or endpoint, Shift+Tab: back  |  On empty space: other ways  |  Esc: #{@faces.reference ? 'new reference' : 'exit'}  |  Right-click: options" if faces?
+        return "#{plane? ? 'Click the face or line that everything selected should line up with' : picking_status}  |  Tab on empty space: other ways" if picking
         body =
-          if option == 'key' && !key_here? then 'Click the key object, the one that stays put'
+          if plane? then "Magenta is the picked one. #{selected_text}  |  Near side: they touch it. Far side: they go past it"
+          elsif option == 'key' && !key_here? then 'Click the key object, the one that stays put'
           elsif option == 'key' then "Magenta outline is the key. #{selected_text}  |  Click a segment to align"
           else "#{option == 'origin' ? 'Axes show the origin' : 'Magenta box is the target'}. #{selected_text}  |  Click a segment to align"
           end
-        "Align to #{OPTIONS[option].downcase}: #{body}  |  Tab, Shift+Tab: change  |  Drag center: move wheel  |  Right-click: options  |  Esc: #{option == 'key' && key_here? ? 'new key' : 'exit'}"
+        "Align to #{OPTIONS[option].downcase}: #{body}  |  Tab, Shift+Tab: change  |  Drag center: move wheel  |  Right-click: options  |  Esc: #{option == 'key' && key_here? ? 'new key' : plane? ? 'new face' : 'exit'}".sub(/Esc: .*\z/) { |t| axes_used? && Settings['axes'] == 'picked' ? 'Esc: new face for the axes' : t }
       end
     end
 
@@ -668,6 +805,7 @@ module JNR
         @wheel.face = Wheel::Face.new('Space by', OPTIONS[option], hint)
         @wheel.pills = pills
         @wheel.segments = [0, 1, 2].map { |axis| Wheel::Segment.new(option, axis, -60 + axis * 120, 120, option) }
+        return dress_picking if picking
         @focus = @wheel.segments[@focus.axis] if @focus
         @hot = [:segment, @focus] if @focus
       end
@@ -703,8 +841,9 @@ module JNR
       end
 
       def status
+        return "#{picking_status}  |  Tab on empty space: other ways" if picking
         typed = option == 'exact' ? "Gap #{gap}, type to change" : 'Type a length for an exact gap'
-        "Space by #{OPTIONS[option].downcase}: #{selected_text}  |  Click an axis  |  Tab, Shift+Tab: change  |  #{typed}  |  Right-click: options  |  Esc: exit"
+        "Space by #{OPTIONS[option].downcase}: #{selected_text}  |  Click an axis  |  Tab, Shift+Tab: change  |  #{typed}  |  Right-click: options  |  Esc: #{Settings['axes'] == 'picked' ? 'new face for the axes' : 'exit'}"
       end
     end
   end
