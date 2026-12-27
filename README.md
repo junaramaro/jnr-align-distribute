@@ -126,9 +126,25 @@ it. Zero makes objects touch, and a negative length overlaps them.
 
 ![Four boxes with an outline showing the second and third moved so the gaps are equal](docs/images/distribute-gaps.png)
 
+### Between two faces, or along a line
+
+The **Between** button under the wheel changes what your objects are spread over:
+
+| Between | What happens |
+|---|---|
+| Outer objects | The outer two stay, the rest go between them |
+| Two faces | Click two parallel faces, such as two walls. The space to each wall equals the space between objects |
+| Ends of a line | Click a line or edge at any angle, even sloped. Objects are spread from end to end |
+
+![Three cabinets between two walls outlined in magenta, and orange outlines with the same gap between them and to both walls](docs/images/distribute-between-faces.png)
+
+![A magenta line on the floor and four cabinets beside it, with orange outlines spread from one end of the line to the other](docs/images/distribute-along-line.png)
+
+Objects only move in that one direction, so they are not pulled onto the line.
+
 ## Install
 
-1. Download [jnr_align_1.10.0.rbz](https://github.com/junaramaro/jnr-align-distribute/raw/main/dist/jnr_align_1.10.0.rbz).
+1. Download [jnr_align_1.11.0.rbz](https://github.com/junaramaro/jnr-align-distribute/raw/main/dist/jnr_align_1.11.0.rbz).
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
@@ -180,7 +196,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 193 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # 237 checks, removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.

@@ -35,7 +35,7 @@ module JNR
         place = Wheel.place || beside_selection(view)
         s = scale
         side = (OUTER + 6) * s
-        below = side + (PILL[1] * 2 + 44) * s
+        below = side + (PILL[1] * 3 + 48) * s
         x = [[place[0], view.vpwidth - side].min, side].max
         y = [[place[1], view.vpheight - below].min, side].max
         [x, y]

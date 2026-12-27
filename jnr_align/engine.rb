@@ -71,9 +71,40 @@ module JNR
         chain(items, sorted(items, 'mid'), gap)
       end
 
-      def chain(items, order, gap)
+      # Spreads items over from..to. inside: they stay clear of both ends, with the same space there
+      # as between them, as between two walls. Otherwise the first and last sit at the ends.
+      # An exact gap keeps the row centered inside, or starts it at from.
+      def spread(items, mode, from, to, inside, gap = nil)
+        return row(items, from, to, inside, gap) if %w[gaps exact].include?(mode)
+        step = (to - from) / (items.length + (inside ? 1 : -1))
         moves = Array.new(items.length, 0.0)
-        edge = items[order.first].hi
+        sorted(items, mode).each_with_index { |i, n| moves[i] = from + step * (n + (inside ? 1 : 0)) - items[i].at(mode) }
+        moves
+      end
+
+      def row(items, from, to, inside, gap)
+        order = sorted(items, 'mid')
+        fitting = fitting_gap(items, from, to, inside)
+        start = inside ? from + fitting : from
+        start = (from + to - row_size(items, gap)) / 2.0 if inside && gap
+        moves = chain(items, order, gap || fitting, start)
+        moves[order.first] = start - items[order.first].lo
+        moves
+      end
+
+      # Negative when they do not fit.
+      def fitting_gap(items, from, to, inside)
+        (to - from - items.map(&:size).inject(:+)) / (items.length + (inside ? 1 : -1))
+      end
+
+      def row_size(items, gap)
+        items.map(&:size).inject(:+) + gap * (items.length - 1)
+      end
+
+      # start: where the first item will begin, when it moves too.
+      def chain(items, order, gap, start = items[order.first].lo)
+        moves = Array.new(items.length, 0.0)
+        edge = start + items[order.first].size
         order.drop(1).each do |i|
           moves[i] = edge + gap - items[i].lo
           edge += gap + items[i].size

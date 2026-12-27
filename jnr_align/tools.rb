@@ -223,7 +223,12 @@ module JNR
       # What the wheel shows meanwhile.
       def dress_picking
         @wheel.segments = []
-        @wheel.face = Wheel::Face.new(picking == :axes ? 'Axes from' : 'Align to', @finder.current || 'Face or line', @finder.current ? 'Tab: next' : 'Click one')
+        title, what = picking == :axes ? ['Axes from', 'Face or line'] : picking_text
+        @wheel.face = Wheel::Face.new(title, @finder.current || what, @finder.current ? 'Tab: next' : 'Click one')
+      end
+
+      def picking_text
+        ['Align to', 'Face or line']
       end
 
       # Arrow keys walk through the segments of one axis: right red, left green, up blue.
@@ -780,6 +785,89 @@ module JNR
 
       OPTIONS = { 'gaps' => 'Equal gaps', 'exact' => 'Exact gap', 'lo' => 'Low edges', 'mid' => 'Centers', 'hi' => 'High edges' }.freeze
 
+      BETWEEN = { 'outer' => 'Outer objects', 'faces' => 'Two faces', 'line' => 'Ends of a line' }.freeze
+
+      # Nothing picked any more: start the ordinary way, not by asking for a face.
+      def started
+        Settings['between'] = 'outer' if spread? && Picked.ends(between).empty?
+      end
+
+      def between
+        Settings['between']
+      end
+
+      # Between two faces or along a line, instead of red, green or blue.
+      def spread?
+        between != 'outer'
+      end
+
+      def ends
+        spread? ? Picked.ends(between) : []
+      end
+
+      def picking
+        return super unless spread?
+        :ends if ends.length < (between == 'faces' ? 2 : 1)
+      end
+
+      def picking_text
+        between == 'line' ? ['Along', 'A line'] : [ends.empty? ? 'From' : 'To', ends.empty? ? 'First face' : 'Second face']
+      end
+
+      def pick(spot)
+        return super unless picking == :ends
+        Picked.add_end(between, spot)
+      end
+
+      def axes_used?
+        !spread?
+      end
+
+      def way(model, key)
+        spread? ? Picked.way(ends) : super
+      end
+
+      def except
+        Picked.loose_ends if spread?
+      end
+
+      def pills
+        ["Between: #{BETWEEN[between]}", *(spread? ? [super[1]] : super)]
+      end
+
+      def cycle_pill(index)
+        return super(spread? ? 1 : index - 1) unless index.zero?
+        go_between(BETWEEN.keys[(BETWEEN.keys.index(between) + 1) % BETWEEN.length])
+      end
+
+      def go_between(value)
+        Settings['between'] = value
+        @focus = @under = nil
+        @last_exact = nil
+        @finder = Faces.new
+      end
+
+      def first_menu(menu)
+        BETWEEN.each { |value, label| check_item(menu, "Between: #{label}", between == value) { go_between(value) } }
+        check_item(menu, between == 'line' ? 'Pick another line' : 'Pick other faces', false) { Picked.set_ends(between, []) } unless ends.empty?
+        return if spread?
+        menu.add_separator
+        super
+      end
+
+      # Esc gives up what was picked, last one first.
+      def step_back
+        return super unless spread?
+        return false if ends.empty?
+        Picked.set_ends(between, ends[0...-1])
+        @focus = @last_exact = nil
+        true
+      end
+
+      def draw_model(view)
+        ends.each { |e| @finder.show(view, e.spot, Wheel::TARGET) }
+      end
+
       def enableVCB?
         true
       end
@@ -801,13 +889,19 @@ module JNR
         Sketchup.vcb_label = 'Gap'
         Sketchup.vcb_value = gap
         hint = option == 'exact' ? gap : 'Tab'
-        hint = Commands::COLORS[@focus.axis] if @focus
+        hint = spread? ? 'Click to apply' : Commands::COLORS[@focus.axis] if @focus
         @wheel.face = Wheel::Face.new('Space by', OPTIONS[option], hint)
         @wheel.pills = pills
-        @wheel.segments = [0, 1, 2].map { |axis| Wheel::Segment.new(option, axis, -60 + axis * 120, 120, option) }
+        @wheel.segments = segments
         return dress_picking if picking
-        @focus = @wheel.segments[@focus.axis] if @focus
+        @focus = @wheel.segments.find { |g| g.axis == @focus.axis } if @focus
         @hot = [:segment, @focus] if @focus
+      end
+
+      # One whole ring when there is only one direction.
+      def segments
+        return [Wheel::Segment.new(option, Commands::TO_PLANE, -180, 360, option)] if spread?
+        [0, 1, 2].map { |axis| Wheel::Segment.new(option, axis, -60 + axis * 120, 120, option) }
       end
 
       def gap
@@ -828,7 +922,7 @@ module JNR
         Settings['gap'] = Commands.read_gap(text)
         again = @last_exact if option == 'exact'
         choose('exact')
-        again ? apply(again) : say("Gap is #{gap}. Click an axis to use it.")
+        again ? apply(again) : say("Gap is #{gap}. Click #{spread? ? 'the ring' : 'an axis'} to use it.")
         refresh
       rescue ArgumentError
         say("\"#{text}\" is not a length.", true)
@@ -841,9 +935,16 @@ module JNR
       end
 
       def status
+        return spread_picking_status if picking == :ends
         return "#{picking_status}  |  Tab on empty space: other ways" if picking
         typed = option == 'exact' ? "Gap #{gap}, type to change" : 'Type a length for an exact gap'
+        return "Space by #{OPTIONS[option].downcase} #{between == 'line' ? 'along the magenta line' : 'between the magenta faces'}: #{selected_text}  |  Click the ring  |  Tab, Shift+Tab: change  |  #{typed}  |  Esc: pick again" if spread?
         "Space by #{OPTIONS[option].downcase}: #{selected_text}  |  Click an axis  |  Tab, Shift+Tab: change  |  #{typed}  |  Right-click: options  |  Esc: #{Settings['axes'] == 'picked' ? 'new face for the axes' : 'exit'}"
+      end
+
+      def spread_picking_status
+        what = between == 'line' ? 'Click the line to space along' : "Click the #{ends.empty? ? 'first' : 'second'} face to space between"
+        "#{what}  |  Tab: next face or line  |  Button under the wheel: other ways  |  Esc: #{ends.empty? ? 'exit' : 'other first face'}"
       end
     end
   end

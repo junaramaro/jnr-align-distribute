@@ -161,6 +161,7 @@ module JNR
         revit_align(model)
         loose(model)
         picked(model)
+        spreading(model)
         partners(model)
         tools(model, d, e, f)
       end
@@ -769,6 +770,7 @@ module JNR
         kept = Wheel.place
         Wheel.place = [view.vpwidth / 2.0, view.vpheight / 2.0]
         opened = []
+        Settings['between'] = 'outer'
         [AlignTool, DistributeTool].each do |type|
           tool = type.new
           opened << tool
@@ -970,6 +972,175 @@ module JNR
         view.camera = camera
         Wheel.place = kept
         block.erase! if block && block.valid?
+      end
+
+      # Distribute between two faces and along a line.
+      def spreading(model)
+        two = items([0, 2], [50, 54])
+        check('between, equal gaps', Engine.spread(two, 'gaps', 10, 25, true), [13, -32])
+        check('between, centers', Engine.spread(two, 'mid', 10, 40, true), [19, -22])
+        check('between, exact gap in the middle', Engine.spread(two, 'exact', 0, 20, true, 2.0), [6, -40])
+        check('along, equal gaps', Engine.spread(two, 'gaps', 10, 30, false), [10, -24])
+        check('along, centers', Engine.spread(two, 'mid', 10, 30, false), [9, -22])
+        check('along, exact gap from the start', Engine.spread(two, 'exact', 10, 30, false, 1.0), [10, -37])
+        check('one in the middle', Engine.spread(items([3, 5]), 'gaps', 0, 10, true), [1])
+        check('order is kept', Engine.spread(two.reverse, 'gaps', 10, 25, true), Engine.spread(two, 'gaps', 10, 25, true).reverse)
+        check('too many overlap', [Engine.fitting_gap(two, 0, 3, true)], [-1])
+
+        root = model.active_entities
+        still = Geom::Transformation.new
+        kept = %w[faces line].map { |kind| [kind, Picked.ends(kind)] }
+        kept.each { |kind, _| Picked.set_ends(kind, []) }
+        turn = Geom::Transformation.translation([30_000, 0, 0]) * Geom::Transformation.rotation(ORIGIN, Z_AXIS, 30.degrees)
+        along = X_AXIS.transform(turn)
+        across = Y_AXIS.transform(turn)
+        # Two walls facing each other, 200 apart, in a room turned 30 degrees.
+        walls = [-10, 200].map do |x|
+          g = root.add_group
+          g.entities.add_face([x, 0, 0], [x + 10, 0, 0], [x + 10, 300, 0], [x, 300, 0]).pushpull(-100)
+          g.transform!(turn)
+          g
+        end
+        inner = walls.zip([0, 200]).map do |g, x|
+          f = g.entities.grep(Sketchup::Face).find { |q| q.vertices.all? { |v| (v.position.x.to_f - x).abs < 0.001 } }
+          Faces.spot(f, g.transformation, g, [g])
+        end
+        side = walls[0].entities.grep(Sketchup::Face).find { |q| q.normal.y.abs > 0.9 }
+        three = [[30, 40, 10], [90, 70, 20], [140, 55, 30]].map do |x, y, size|
+          g = box(root, 0, 0, 0, size)
+          g.transform!(turn * Geom::Transformation.translation([x, y, 0]))
+          g
+        end
+        to = Commands::TO_PLANE
+        zero = Commands.dot(Geom::Point3d.new(0, 0, 0).transform(turn), along)
+        spans = -> { three.map { |g| reach(g, along).map { |v| v - zero } }.flatten }
+        Settings['measure'] = 'geometry'
+        Settings['axes'] = 'model'
+        Settings['between'] = 'faces'
+        use(model, *three)
+        refuses('no faces picked') { act(model, 'distribute', to, 'gaps') }
+        Picked.add_end('faces', inner[1])
+        refuses('only one picked') { act(model, 'distribute', to, 'gaps') }
+        refuses('a face that is not parallel') { Picked.add_end('faces', Faces.spot(side, walls[0].transformation, walls[0], [walls[0]])) }
+        refuses('the same face again') { Picked.add_end('faces', inner[1]) }
+        Picked.add_end('faces', inner[0])
+        before = three.map { |g| reach(g, across) }.flatten
+        act(model, 'distribute', to, 'gaps')
+        check('equal gaps between walls', spans.call, [35, 45, 80, 100, 135, 165])
+        check('without moving sideways', three.map { |g| reach(g, across) }.flatten, before)
+        use(model, *walls, *three)
+        act(model, 'distribute', to, 'mid')
+        check('centers between walls', spans.call, [45, 55, 90, 110, 135, 165])
+        check('the walls stay', Picked.ends('faces').length, 2)
+        Settings['gap'] = 5.0
+        act(model, 'space', to, 'exact')
+        check('exact gap centered between walls', spans.call, [65, 75, 80, 100, 105, 135])
+        use(model, three[1])
+        act(model, 'distribute', to, 'gaps')
+        check('one object goes to the middle', spans.call[2, 2], [90, 110])
+        use(model, *three)
+        three[2].locked = true
+        refuses('between with one locked') { act(model, 'distribute', to, 'gaps') }
+        three[2].locked = false
+        Settings['axes'] = 'world'
+        check('red still means red', act(model, 'distribute', 0, 'gaps')[1], 0)
+        walls[0].transform!(Geom::Transformation.translation([0, 0, 1]))
+        check('a wall that moved is forgotten', Picked.ends('faces').length, 1)
+
+        Settings['between'] = 'line'
+        line = root.add_line(Geom::Point3d.new(180, -50, 0).transform(turn), Geom::Point3d.new(0, -50, 0).transform(turn))
+        refuses('a face is not a line') { Picked.add_end('line', inner[1]) }
+        Picked.add_end('line', Faces.spot(line, still, nil, []))
+        use(model, line, *three)
+        act(model, 'distribute', to, 'gaps')
+        check('equal gaps along a line', spans.call.values_at(0, 5), [0, 180])
+        check('all gaps the same', [spans.call[2] - spans.call[1]], [spans.call[4] - spans.call[3]])
+        act(model, 'distribute', to, 'mid')
+        check('centers at the ends of a line', spans.call, [-5, 5, 80, 100, 165, 195])
+        act(model, 'space', to, 'exact')
+        check('exact gap from the start of a line', spans.call, [0, 10, 15, 35, 40, 70])
+        guide = root.add_cline(Geom::Point3d.new(0, -90, 0).transform(turn), along)
+        Picked.set_ends('line', [])
+        Picked.add_end('line', Faces.spot(guide, still, nil, []))
+        three[1].transform!(Geom::Transformation.translation([along.x * 3, along.y * 3, 0]))
+        use(model, *three)
+        act(model, 'distribute', to, 'gaps')
+        check('a guide without ends keeps the outer two', spans.call, [0, 10, 15, 35, 40, 70])
+        slope = root.add_line([40_000, 0, 0], [40_300, 0, 400])
+        Picked.set_ends('line', [])
+        Picked.add_end('line', Faces.spot(slope, still, nil, []))
+        cubes = [0, 100, 150].map { |x| box(root, 40_000 + x, 0, 0, 10) }
+        use(model, *cubes)
+        act(model, 'distribute', to, 'mid')
+        up = Geom::Vector3d.new(0.6, 0, 0.8)
+        at = cubes.map { |g| reach(g, up).inject(:+) / 2 - 24_000 }
+        check('up a sloped line', at, [0, 250, 500])
+        flat = root.add_face([40_100, 500, 0], [40_110, 500, 0], [40_110, 510, 0], [40_100, 510, 0])
+        lone = Shape.gather([flat])[0]
+        Settings['between'] = 'faces'
+        ledge = [[40_000, 500, 0], [40_050, 500, 0]].map { |x, y, z| Faces.spot(root.add_line([x, y, z], [x, y + 30, z]), still, nil, []) }
+        Picked.set_ends('faces', [])
+        ledge.each { |l| Picked.add_end('faces', l) }
+        use(model, flat)
+        act(model, 'distribute', to, 'gaps')
+        check('a loose face between two lines', reach(lone, X_AXIS), [40_020, 40_030])
+        spreading_clicks(model, three)
+      ensure
+        kept.each { |kind, list| Picked.set_ends(kind, list) } if kept
+      end
+
+      # The same through the real events.
+      def spreading_clicks(model, objects)
+        view = model.active_view
+        camera = view.camera
+        place = Wheel.place
+        Wheel.place = [view.vpwidth - 10, 10]
+        # Two blocks, one above the other, each seen from close above it.
+        blocks = [0, 400].map { |z| box(model.active_entities, 0, 0, 90_000 + z, 40) }
+        kinds = %w[faces line]
+        kinds.each { |kind| Picked.set_ends(kind, []) }
+        Settings['between'] = 'line'
+        use(model, *objects)
+        tool = DistributeTool.new
+        tool.activate
+        check('opens without asking', [Settings['between'], tool.picking], ['outer', nil])
+        wheel = tool.instance_variable_get(:@wheel)
+        tool.choose('gaps')
+        tool.cycle_pill(0)
+        tool.refresh
+        check('asks for the first face', [tool.picking, tool.status.include?('first face'), wheel.segments.length], [:ends, true, 0])
+        [90_440, 90_040].each_with_index do |top, i|
+          view.camera = Sketchup::Camera.new([20, 20, top + 260], [20, 20, top], Y_AXIS)
+          spot = view.screen_coords(Geom::Point3d.new(23, 17, top))
+          tool.onMouseMove(0, spot.x.to_f, spot.y.to_f, view)
+          tool.onLButtonDown(0, spot.x.to_f, spot.y.to_f, view)
+          check("face #{i + 1} picked", tool.ends.length, i + 1)
+        end
+        check('then one ring', [tool.picking, wheel.segments.length, wheel.pills.length], [nil, 1, 2])
+        x, y = wheel.center(view)
+        [[0, -1], [1, 0], [0, 1], [-1, 0]].each do |dx, dy|
+          r = 68 * wheel.scale
+          check('the whole ring counts', wheel.hit(view, x + dx * r, y + dy * r)[0], :segment)
+        end
+        tool.aim(2)
+        check('previews all', tool.preview.length, objects.length)
+        tool.onUserText('10', view)
+        check('a typed gap', [tool.option, wheel.segments[0].id], %w[exact exact])
+        view.model.selection.length.times { tool.getExtents }
+        tool.onCancel(0, view)
+        check('Esc gives up the last face', [tool.ends.length, tool.picking], [1, :ends])
+        tool.onCancel(0, view)
+        tool.cycle_pill(0)
+        tool.refresh
+        check('then a line', [tool.picking, tool.status.include?('line')], [:ends, true])
+        tool.cycle_pill(0)
+        tool.refresh
+        check('and round again', [Settings['between'], wheel.pills.length, wheel.segments.length], ['outer', 3, 3])
+      ensure
+        tool.deactivate(view) if tool
+        view.camera = camera
+        Wheel.place = place
+        (blocks || []).each { |e| e.erase! if e.valid? }
       end
 
       # A small zip archive, as an .rbz is.

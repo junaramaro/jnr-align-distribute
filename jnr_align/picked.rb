@@ -1,7 +1,7 @@
 module JNR
   module AlignDistribute
-    # A face or line someone clicked, for one of two uses: the axes of the wheel (axes), or what a
-    # whole selection lines up with (plane). Both are forgotten when SketchUp closes.
+    # A face or line someone clicked, for one of three uses: the axes of the wheel (axes), what a whole
+    # selection lines up with (plane), or what it is spread over (ends). All are forgotten when SketchUp closes.
     class Picked
       class << self
         # The axes are only a direction, so they stay right when what was clicked moves or goes.
@@ -18,16 +18,68 @@ module JNR
         end
 
         attr_writer :plane
+
+        # What to distribute between: for 'faces' up to two, for 'line' one. Gone once it changed.
+        def ends(kind)
+          list = (@ends ||= {})[kind] || []
+          @ends[kind] = list.all?(&:there?) ? list : list.select(&:there?)
+        end
+
+        def set_ends(kind, list)
+          (@ends ||= {})[kind] = list
+        end
+
+        def add_end(kind, spot)
+          list = ends(kind)
+          set_ends(kind, list + [kind == 'line' ? line_from(spot) : list.empty? ? plane_from(spot) : across_from(list[0], spot)])
+        end
+
+        # The loose faces and lines among all that was picked, which must not be spread themselves.
+        def loose_ends
+          loose = ends(Settings['between']).map(&:own).select { |o| o.is_a?(Shape) }.flat_map(&:entities).uniq
+          loose.empty? ? nil : Shape.new(loose)
+        end
+
+        # The direction to spread in. Right, back or up, whatever way the face looks or the line was drawn.
+        def way(ends)
+          v = ends[0].normal_or_line
+          v.to_a.max_by { |n| n.to_f.abs } < 0 ? v.reverse : v
+        end
+
+        # From where to where along that direction, or nil for a guide without ends.
+        def reach(ends)
+          return if ends[0].endless?
+          points = ends.length == 2 ? ends.map { |e| e.spot.point } : ends[0].spot.outline
+          points.map { |p| Commands.dot(p, way(ends)) }.minmax
+        end
+
+        private
+
+        def line_from(spot)
+          raise Problem, 'Pick a line or an edge.' unless spot.kind == :edge
+          new(spot, Sketchup.active_model, true)
+        end
+
+        def across_from(first, spot)
+          found = new(spot)
+          square = spot.kind == :face ? Faces.parallel?(spot.dir, first.normal) : Commands.dot(spot.dir, first.normal).abs < Faces::PARALLEL
+          raise Problem, 'That one is not parallel to the first. Pick a face that is.' unless square
+          apart = Commands.dot(spot.point - first.spot.point, first.normal).abs
+          raise Problem, 'That one is level with the first, so there is no room between them. Pick another.' if apart < Commands::TOLERANCE
+          found
+        end
       end
 
       LEVEL = 0.001
 
       attr_reader :spot, :model, :frame, :normal
 
-      def initialize(spot, model = Sketchup.active_model)
+      # along: a line is meant as a path, not as something to line up with.
+      def initialize(spot, model = Sketchup.active_model, along = false)
         raise Problem, 'Pick a face or line. A point has no direction.' if spot.kind == :point
         @spot = spot
         @model = model
+        @along = along
         @frame = spot.kind == :face ? face_frame(spot) : line_frame(spot)
         @normal = spot.kind == :face ? spot.dir : level_normal(spot)
         @was = trace
@@ -42,6 +94,15 @@ module JNR
 
       def there?
         @model == Sketchup.active_model && [@spot.leaf, *@spot.path].compact.all?(&:valid?) && trace == @was
+      end
+
+      def normal_or_line
+        @along ? @spot.dir : @normal
+      end
+
+      # A guide line that goes on for ever.
+      def endless?
+        @along && @spot.leaf.is_a?(Sketchup::ConstructionLine) && !(@spot.leaf.start && @spot.leaf.end)
       end
 
       # What is lined up may not include it.

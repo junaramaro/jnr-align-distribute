@@ -5,10 +5,11 @@ module JNR
     # Options shared by the tools and the menu commands, kept between sessions.
     module Settings
       SECTION = 'JNR_AlignDistribute'.freeze
-      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0, 'move' => 'each' }.freeze
+      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0, 'move' => 'each', 'between' => 'outer' }.freeze
       CHOICES = { 'reference' => %w[faces selection plane key origin], 'spread' => %w[gaps exact lo mid hi],
                   'axes' => %w[model world key picked],
-                  'measure' => %w[geometry origin], 'move' => %w[each together] }.freeze
+                  'measure' => %w[geometry origin], 'move' => %w[each together],
+                  'between' => %w[outer faces line] }.freeze
 
       def self.[](name)
         (@values ||= {}).key?(name) ? @values[name] : @values[name] = stored(name)
@@ -40,7 +41,7 @@ module JNR
         { 'lo' => 'Near side', 'mid' => 'Center', 'hi' => 'Far side' }
       ].freeze
       COLORS = %w[Red Green Blue Picked].freeze
-      # Not an axis, but toward the picked face. Only the wheel uses it.
+      # Not an axis, but toward the picked face, or along what was picked to distribute. Only the wheel uses it.
       TO_PLANE = 3
 
       module_function
@@ -136,13 +137,13 @@ module JNR
       # Works out the moves without touching the model: [[[entity, vector], ...], locked_count, note]
       def plan(model, action, axis, mode, settings = Settings.all, objects = nil)
         around = key if action == 'align' && settings['reference'] == 'key' && axis != TO_PLANE
-        around = plane_for.own if axis == TO_PLANE
+        around = action == 'align' ? plane_for.own : Picked.loose_ends if axis == TO_PLANE
         chosen = objects ? objects.select { |e| movable?(e) } : Shape.gather(model.selection, around)
         raise Problem, 'Select some objects, faces or lines first.' if chosen.empty?
         free = Guards.independent(chosen)
         raise Problem, "#{entity_name(chosen[0])} #{Guards.host_reason(chosen[0])}" if free.empty?
         chosen = free
-        return plan_to_plane(chosen, mode, settings) if axis == TO_PLANE
+        return action == 'align' ? plan_to_plane(chosen, mode, settings) : plan_spread(chosen, mode, settings) if axis == TO_PLANE
         reference = settings['reference']
         key_object = key_for(model) if (action == 'align' && reference == 'key') || settings['axes'] == 'key'
         origin, direction = frame(model, axis, key_object, settings['axes'])
@@ -192,6 +193,38 @@ module JNR
         hold(items, distances, picked.normal, own, '', settings['move'] != 'together')
       end
 
+      # Evenly between two picked faces, or along a picked line.
+      def plan_spread(chosen, mode, settings)
+        inside = settings['between'] == 'faces'
+        ends = Picked.ends(settings['between'])
+        raise Problem, inside ? 'Pick two faces first.' : 'Pick a line first.' if ends.length < (inside ? 2 : 1)
+        owns = ends.map(&:own).compact
+        chosen -= owns.reject { |o| o.is_a?(Shape) }.flat_map { |o| [o, Partners.host(o)] }
+        reach = Picked.reach(ends)
+        need(chosen, inside ? 1 : reach ? 2 : 3, 'distribute')
+        direction = Picked.way(ends)
+        extents = Extents.new(settings['measure'])
+        items = chosen.map { |e| item(e, direction, extents) }
+        # A guide without ends only gives the direction, so the outer two stay put.
+        reach ||= mode == 'exact' ? [items.min_by(&:mid).lo] * 2 : outer_reach(items, mode)
+        gap = settings['gap'] if mode == 'exact'
+        distances = Engine.spread(items, mode, reach[0], reach[1], inside, gap)
+        hold(items, distances, direction, owns, spread_note(items, mode, reach, inside, gap), false)
+      end
+
+      def outer_reach(items, mode)
+        return items.map { |i| i.at(mode) }.minmax unless mode == 'gaps'
+        order = Engine.sorted(items, 'mid')
+        [items[order.first].lo, items[order.last].hi]
+      end
+
+      def spread_note(items, mode, reach, inside, gap)
+        return gap_note(Engine.fitting_gap(items, reach[0], reach[1], inside)) if mode == 'gaps'
+        return '' unless gap
+        over = reach[0] < reach[1] && Engine.row_size(items, gap) > reach[1] - reach[0] + TOLERANCE
+        " Gap is #{length_text(gap)}.#{" They reach past the #{inside ? 'faces' : 'end of the line'}." if over}"
+      end
+
       def plane_for
         Picked.plane || raise(Problem, 'Pick a face or line first.')
       end
@@ -217,8 +250,9 @@ module JNR
 
       # A loose shape can not move away from a key it shares corners with.
       def joined_reason(entity, key_object)
-        return nil unless entity.is_a?(Shape) && key_object.is_a?(Shape)
-        entity.joined?(key_object) ? 'is joined to the reference, so it stays.' : nil
+        return nil unless entity.is_a?(Shape)
+        joined = [key_object].flatten.any? { |k| k.is_a?(Shape) && entity.joined?(k) }
+        joined ? 'is joined to the reference, so it stays.' : nil
       end
 
       def item(entity, direction, extents)
