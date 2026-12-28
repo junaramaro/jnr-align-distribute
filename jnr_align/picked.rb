@@ -4,6 +4,9 @@ module JNR
     # selection lines up with (plane), or what it is spread over (ends). All are forgotten when SketchUp closes.
     class Picked
       class << self
+        # Counts up right before anything is moved, so that then every pick is looked at again.
+        attr_accessor :doubt
+
         # The axes are only a direction, so they stay right when what was clicked moves or goes.
         def axes
           @axes if @axes && @axes.model == Sketchup.active_model
@@ -71,6 +74,7 @@ module JNR
       end
 
       LEVEL = 0.001
+      self.doubt = 0
 
       attr_reader :spot, :model, :frame, :normal
 
@@ -93,7 +97,7 @@ module JNR
       end
 
       def there?
-        @model == Sketchup.active_model && [@spot.leaf, *@spot.path].compact.all?(&:valid?) && trace == @was
+        @model == Sketchup.active_model && [@spot.leaf, *@spot.path].compact.all?(&:valid?) && still?
       end
 
       def normal_or_line
@@ -112,6 +116,16 @@ module JNR
       end
 
       private
+
+      # Asked on every drawing, and a face can have thousands of corners. An open tool hears of every
+      # change, so one look per change is enough.
+      def still?
+        return trace == @was unless Extents.watched
+        now = [Extents.stamp, Picked.doubt]
+        return @still if @looked == now
+        @looked = now
+        @still = trace == @was
+      end
 
       def trace
         leaf = @spot.leaf

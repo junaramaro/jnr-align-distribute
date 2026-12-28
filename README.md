@@ -18,6 +18,12 @@ Revit, with a small wheel for lining up sides and centers and for even spacing.
 There are two toolbar buttons. If you don't see them, turn on
 **View > Toolbars > JNR Align & Distribute**.
 
+New to it? A yellow note under the wheel always names the next step, such as "Click 1 more
+object". Every step is one Undo, so feel free to try things. Turn the notes off with a
+right-click, **Show tips**.
+
+![Four states of the wheel, each with a yellow note that names the next step](docs/images/wheel-tips.png)
+
 ## Align
 
 ```mermaid
@@ -144,7 +150,7 @@ Objects only move in that one direction, so they are not pulled onto the line.
 
 ## Install
 
-1. Download [jnr_align_1.11.0.rbz](https://github.com/junaramaro/jnr-align-distribute/raw/main/dist/jnr_align_1.11.0.rbz).
+1. Download [jnr_align_1.12.0.rbz](https://github.com/junaramaro/jnr-align-distribute/raw/main/dist/jnr_align_1.12.0.rbz).
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
@@ -196,7 +202,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 237 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # 255 checks, removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.

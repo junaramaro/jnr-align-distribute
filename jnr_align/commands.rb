@@ -5,11 +5,11 @@ module JNR
     # Options shared by the tools and the menu commands, kept between sessions.
     module Settings
       SECTION = 'JNR_AlignDistribute'.freeze
-      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0, 'move' => 'each', 'between' => 'outer' }.freeze
+      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0, 'move' => 'each', 'between' => 'outer', 'tips' => 'on' }.freeze
       CHOICES = { 'reference' => %w[faces selection plane key origin], 'spread' => %w[gaps exact lo mid hi],
                   'axes' => %w[model world key picked],
                   'measure' => %w[geometry origin], 'move' => %w[each together],
-                  'between' => %w[outer faces line] }.freeze
+                  'between' => %w[outer faces line], 'tips' => %w[on off] }.freeze
 
       def self.[](name)
         (@values ||= {}).key?(name) ? @values[name] : @values[name] = stored(name)
@@ -86,6 +86,7 @@ module JNR
       # Runs one command as one undo step and returns a sentence about the result.
       def run(action, axis, mode, settings = Settings.all, objects = nil)
         model = Sketchup.active_model
+        Picked.doubt += 1
         moves, skipped, note = plan(model, action, axis, mode, settings, objects)
         return "Already in place.#{skipped_note(skipped)}#{note}" if moves.empty?
         loosened = commit(model, operation_name(action), moves)
@@ -201,7 +202,7 @@ module JNR
         owns = ends.map(&:own).compact
         chosen -= owns.reject { |o| o.is_a?(Shape) }.flat_map { |o| [o, Partners.host(o)] }
         reach = Picked.reach(ends)
-        need(chosen, inside ? 1 : reach ? 2 : 3, 'distribute')
+        need(chosen, fewest(mode, settings['between'], ends), 'distribute')
         direction = Picked.way(ends)
         extents = Extents.new(settings['measure'])
         items = chosen.map { |e| item(e, direction, extents) }
@@ -210,6 +211,13 @@ module JNR
         gap = settings['gap'] if mode == 'exact'
         distances = Engine.spread(items, mode, reach[0], reach[1], inside, gap)
         hold(items, distances, direction, owns, spread_note(items, mode, reach, inside, gap), false)
+      end
+
+      # How many objects it takes to distribute them.
+      def fewest(mode, between, ends = [])
+        return 1 if between == 'faces'
+        return 2 if mode == 'exact'
+        between == 'line' && ends.any? && !ends[0].endless? ? 2 : 3
       end
 
       def outer_reach(items, mode)

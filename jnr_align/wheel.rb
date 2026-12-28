@@ -14,12 +14,17 @@ module JNR
       TARGET = [220, 0, 150].freeze # magenta, so it can not be taken for the red axis
       AXIS_COLORS = [[196, 40, 32], [34, 130, 52], [38, 86, 200], TARGET].freeze
 
+      # Background, border and text of the words under the wheel.
+      PLAIN = [[252, 252, 252, 240], [150, 150, 150], [40, 40, 40]].freeze
+      BAD = [[253, 236, 234, 245], [178, 40, 32], [140, 25, 20]].freeze
+      TIP = [[255, 248, 219, 245], [205, 170, 80], [70, 55, 15]].freeze
+
       class << self
         # Where the user last left it, shared by both tools until SketchUp closes.
         attr_accessor :place
       end
 
-      attr_accessor :segments, :pills, :face, :message, :problem
+      attr_accessor :segments, :pills, :face, :message, :problem, :tip
 
       def initialize
         @segments = []
@@ -35,7 +40,7 @@ module JNR
         place = Wheel.place || beside_selection(view)
         s = scale
         side = (OUTER + 6) * s
-        below = side + (PILL[1] * 3 + 48) * s
+        below = side + (PILL[1] * 3 + 66) * s
         x = [[place[0], view.vpwidth - side].min, side].max
         y = [[place[1], view.vpheight - below].min, side].max
         [x, y]
@@ -69,8 +74,12 @@ module JNR
         @segments.each { |g| draw_segment(view, cx, cy, s, g, hot == [:segment, g]) }
         draw_hub(view, cx, cy, s, hot == :hub)
         @pills.each_with_index { |text, i| draw_pill(view, cx, cy, s, text, i, hot == [:pill, i]) }
-        return if @message.to_s.empty?
-        draw_message(view, cx, cy + (pill_top(@pills.length) + 4) * s, s)
+        # Close to the center when there is nothing in between.
+        top = cy + (@segments.empty? && @pills.empty? ? HUB + 12 : pill_top(@pills.length) + 4) * s
+        # What just happened comes first, then what to do next.
+        if !@message.to_s.empty? then draw_message(view, cx, top, s, @message, @problem ? BAD : PLAIN)
+        elsif !@tip.to_s.empty? then draw_message(view, cx, top, s, @tip, TIP)
+        end
       end
 
       private
@@ -157,14 +166,15 @@ module JNR
       end
 
       # Long messages wrap, and the block stays inside the view.
-      def draw_message(view, cx, top, s)
-        lines = wrap(@message, 38)
+      def draw_message(view, cx, top, s, words, colors)
+        back, border, ink = colors
+        lines = wrap(words, 38)
         width = lines.map { |l| text_width(view, l, 12) }.max + 16 * s
         x = [[cx, view.vpwidth - width / 2 - 4].min, width / 2 + 4].max
-        view.drawing_color = @problem ? Sketchup::Color.new(253, 236, 234, 245) : Sketchup::Color.new(252, 252, 252, 240)
-        plate(view, x, top, width, (lines.length * 17 + 8) * s, @problem ? [178, 40, 32] : [150, 150, 150])
+        view.drawing_color = Sketchup::Color.new(*back)
+        plate(view, x, top, width, (lines.length * 17 + 8) * s, border)
         lines.each_with_index do |line, i|
-          text(view, x, top + (12 + i * 17) * s, line, 12, @problem ? [140, 25, 20] : [40, 40, 40])
+          text(view, x, top + (12 + i * 17) * s, line, 12, ink)
         end
       end
 

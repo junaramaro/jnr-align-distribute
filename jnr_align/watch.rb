@@ -58,6 +58,8 @@ module JNR
 
       EVENTS.each do |event|
         define_method(event) do |*args|
+          # Not every tool has every event.
+          next unless defined?(super(*args))
           begin
             super(*args)
           rescue StandardError => e

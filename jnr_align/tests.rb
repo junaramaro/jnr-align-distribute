@@ -162,6 +162,7 @@ module JNR
         loose(model)
         picked(model)
         spreading(model)
+        guidance(model)
         partners(model)
         tools(model, d, e, f)
       end
@@ -1143,6 +1144,79 @@ module JNR
         (blocks || []).each { |e| e.erase! if e.valid? }
       end
 
+      # The words under the wheel always name the next step.
+      def guidance(model)
+        root = model.active_entities
+        view = model.active_view
+        three = [0, 60, 200].map { |x| box(root, 50_000 + x, 0, 0, 10) }
+        kinds = %w[faces line]
+        ends = kinds.map { |kind| Picked.ends(kind) }
+        picks = [Picked.axes, Picked.plane]
+        Picked.axes = Picked.plane = nil
+        kinds.each { |kind| Picked.set_ends(kind, []) }
+        Settings['axes'] = 'world'
+        Settings['between'] = 'outer'
+        Commands.key = nil
+        use(model)
+        tool = DistributeTool.new
+        tool.activate
+        told = lambda do |*objects|
+          use(model, *objects)
+          tool.refresh
+          tool.tip
+        end
+        tool.choose('gaps')
+        check('tip with nothing selected', told.call, 'Click the objects you want to space.')
+        check('tip with one', told.call(three[0]), 'Click 2 more objects.')
+        check('tip with two', told.call(*three.first(2)), 'Click 1 more object.')
+        check('tip when ready', told.call(*three), WheelTool::READY)
+        tool.choose('exact')
+        check('tip for a typed gap', told.call(*three.first(2)).include?('Type a length'), true)
+        check('fewest is what the command takes', [Commands.fewest('gaps', 'outer'), Commands.fewest('exact', 'outer'), Commands.fewest('gaps', 'faces')], [3, 2, 1])
+        tool.go_between('faces')
+        check('tip for the first face', told.call(*three).include?('first face'), true)
+        tool.go_between('line')
+        check('tip for a line', told.call(*three).include?('line'), true)
+        check('every button says what it does', tool.pill_tips.length, tool.pills.length)
+        tool.go_between('outer')
+        check('so do all three', tool.pill_tips.length, tool.pills.length)
+        Settings['tips'] = 'off'
+        tool.draw(view)
+        check('tips can be turned off', tool.instance_variable_get(:@wheel).tip, nil)
+        Settings['tips'] = 'on'
+        tool.draw(view)
+        check('and on again', tool.instance_variable_get(:@wheel).tip.to_s.empty?, false)
+        tool.deactivate(view)
+        tool = AlignTool.new
+        tool.activate
+        words = tool.options.keys.map do |option|
+          tool.choose(option)
+          told.call
+        end
+        check('Align has its own for every option', words.uniq.length >= 4 && words.none?(&:empty?), true)
+        tool.choose('selection')
+        check('one is not enough to line up', told.call(three[0]), 'Click 1 more object.')
+        tool.onUserText('5', view)
+        check('typing in Align does no harm', tool.instance_variable_get(:@told), nil)
+
+        # One look per change, however often it is drawn.
+        line = root.add_line([50_000, -90, 0], [50_300, -90, 0])
+        Picked.add_end('line', Faces.spot(line, Geom::Transformation.new, nil, []))
+        pick = Picked.ends('line')[0]
+        looks = 0
+        pick.define_singleton_method(:trace) { looks += 1; super() }
+        5.times { Picked.ends('line') }
+        check('a pick is not read again and again', looks <= 1, true)
+        Picked.doubt += 1
+        line.start.edges.each { |e| root.transform_entities(Geom::Transformation.translation([0, 0, 4]), [e.end]) }
+        Picked.doubt += 1
+        check('but always before moving', Picked.ends('line').length, 0)
+      ensure
+        tool.deactivate(view) if tool
+        kinds.zip(ends).each { |kind, list| Picked.set_ends(kind, list) } if ends
+        Picked.axes, Picked.plane = picks if picks
+      end
+
       # A small zip archive, as an .rbz is.
       def archive(files)
         body = ''.b
@@ -1179,6 +1253,7 @@ module JNR
         check('update refuses no archive', version.call('hello').include?('damaged'), true)
         check('newer needs no question', Update.question_for('1.9.2', '1.10.0'), nil)
         check('older asks', Update.question_for('1.10.0', '1.9.2').include?('older'), true)
+        check('same with a zero less', Update.question_for('1.11.0', '1.11').include?('already'), true)
         check('same asks', Update.question_for('1.9.2', '1.9.2').include?('already'), true)
       ensure
         File.delete(path) if path && File.exist?(path)

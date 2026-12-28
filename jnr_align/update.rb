@@ -52,7 +52,8 @@ module JNR
       end
 
       def order(version)
-        version.split('.').map(&:to_i)
+        # 1.11 and 1.11.0 are the same.
+        (version.split('.').map(&:to_i) + [0, 0, 0]).first(4)
       end
 
       # The version of Align in the file. Raises Problem for anything else.

@@ -121,12 +121,43 @@ module JNR
         hot = @wheel.hit(view, x, y)
         unless hot == @hot
           @hot = hot
+          view.tooltip = tip_for(hot)
           @focus = hot[1] if hot.is_a?(Array) && hot[0] == :segment
           @focus = nil if hot.nil? || hot == :hub
           focus_changed
         end
         # Drawing a big model again is slow, so only when something looks different.
         view.invalidate if hot ? leave_model : hover_model(view, x, y)
+      end
+
+      PILL_TIPS = { axes: 'Which way red, green and blue point. Click to change.',
+                    measure: 'Where an object starts and ends: at its real edges, or at its origin point. Click to change.' }.freeze
+
+      # What a part of the wheel does, for the mouse resting on it.
+      def tip_for(hot)
+        case hot
+        when nil then ''
+        when :hub then 'Click: next option. Drag: move the wheel. Right-click: all options'
+        else hot[0] == :pill ? pill_tips[hot[1]].to_s : ''
+        end
+      end
+
+      def pill_tips
+        PILL_TIPS.values
+      end
+
+      READY = 'Point at a colored part to see a preview. Click it to do it.'.freeze
+
+      # The next step in plain words, shown under the wheel.
+      def tip
+        return 'Click a face or line. Red, green and blue will follow it.' if picking == :axes
+        short = fewest - chosen.length
+        return READY if short <= 0
+        chosen.empty? ? "Click the objects you want to #{purpose}." : "Click #{Commands.count(short, 'more object')}."
+      end
+
+      def fewest
+        1
       end
 
       # Letting go outside the view never arrives, so leaving it ends a drag.
@@ -270,6 +301,8 @@ module JNR
         options.each { |value, label| check_item(menu, label, option == value) { choose(value) } }
         extra_menu(menu)
         menu.add_separator
+        on = Settings['tips'] == 'on'
+        check_item(menu, 'Show tips', on) { Settings['tips'] = on ? 'off' : 'on' }
         menu.add_item('Help') { AlignDistribute.help }
         menu.add_item("About (version #{VERSION})") { AlignDistribute.about }
         menu.add_item('Exit') { Sketchup.active_model.select_tool(nil) }
@@ -466,6 +499,7 @@ module JNR
         draw_model(view)
         picking ? @finder.draw(view) : draw_picked_axes(view)
         lines(view, preview_lines, 'orange', 2)
+        @wheel.tip = Settings['tips'] == 'on' ? tip : nil
         @wheel.draw(view, @hot)
       end
 
@@ -552,6 +586,30 @@ module JNR
         :kept
       end
 
+      def purpose
+        'line up'
+      end
+
+      def fewest
+        option == 'selection' ? 2 : 1
+      end
+
+      def tip
+        if faces?
+          return 'Click the face or line that stays put.' unless @faces.reference
+          return 'Now click what should line up with the magenta one. Esc: start again.'
+        end
+        return 'Click the wall, floor or line to line up with.' if picking == :plane
+        return super if picking || option != 'key'
+        return 'Click the one object that stays put.' unless key_here?
+        chosen.empty? ? 'Now click the objects to line up with the magenta one.' : READY
+      end
+
+      def pill_tips
+        return super unless plane?
+        ['Each object goes up to the face, or all move together and keep their spacing. Click to change.', PILL_TIPS[:measure]]
+      end
+
       # Picking a face for the selection comes before anything about the axes.
       def picking
         return nil if faces?
@@ -609,7 +667,7 @@ module JNR
       def dress
         @wheel.face =
           if faces? && @faces.current then Wheel::Face.new(@faces.reference ? 'Line up' : 'Align to', @faces.current, 'Tab: next')
-          else Wheel::Face.new('Align to', faces? ? 'Face or line' : OPTIONS[option].sub('Axes origin', 'Origin'), 'Tab')
+          else Wheel::Face.new('Align to', faces? ? 'Face or line' : OPTIONS[option].sub('Axes origin', 'Origin'), 'Tab: more')
           end
         @wheel.pills = faces? ? [] : pills
         @wheel.segments = faces? ? [] : segments
@@ -840,6 +898,30 @@ module JNR
         go_between(BETWEEN.keys[(BETWEEN.keys.index(between) + 1) % BETWEEN.length])
       end
 
+      def pill_tips
+        ['What to space between: the outer objects, two faces such as walls, or the ends of a line. Click to change.',
+         *(spread? ? [PILL_TIPS[:measure]] : super)]
+      end
+
+      def purpose
+        'space'
+      end
+
+      def fewest
+        Commands.fewest(option, between, ends)
+      end
+
+      def tip
+        if picking == :ends
+          return 'Click the line or edge to space along.' if between == 'line'
+          return ends.empty? ? 'Click the first face, such as a wall.' : 'Now click the face across from it.'
+        end
+        ready = super
+        return ready unless ready.equal?(READY)
+        return "The gap is #{gap}. Type a length to change it, then click the wheel." if option == 'exact'
+        spread? ? 'Orange shows where they will go. Point at the ring and click.' : ready
+      end
+
       def go_between(value)
         Settings['between'] = value
         @focus = @under = nil
@@ -888,7 +970,7 @@ module JNR
       def dress
         Sketchup.vcb_label = 'Gap'
         Sketchup.vcb_value = gap
-        hint = option == 'exact' ? gap : 'Tab'
+        hint = option == 'exact' ? gap : 'Tab: more'
         hint = spread? ? 'Click to apply' : Commands::COLORS[@focus.axis] if @focus
         @wheel.face = Wheel::Face.new('Space by', OPTIONS[option], hint)
         @wheel.pills = pills

@@ -54,8 +54,9 @@ b.red, b.green, b.blue { font-weight: 600; }
 <li>Click. Keep clicking other objects to line them up with the same face.</li>
 <li>Press <kbd>Esc</kbd> to pick a new reference, and <kbd>Esc</kbd> again to stop.</li>
 </ol>
-<p>Each step is one Undo. The status bar at the bottom of SketchUp always says what to do next.</p>
+<p>Each step is one Undo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>, on a Mac <kbd>Cmd</kbd>+<kbd>Z</kbd>), so feel free to try things. The yellow note under the wheel always says what to do next. When you no longer need it, right-click and turn off <b>Show tips</b>.</p>
 <img src="align-faces.png" alt="A cabinet face as the magenta reference, a second cabinet under the mouse, and an orange outline showing where it will land">
+<img src="wheel-tips.png" alt="Four states of the wheel, each with a yellow note that names the next step">
 
 <h2 id="faces">Align faces and lines</h2>
 <p>You can click a face, line, endpoint, guide, section plane or the center of an object. Two endpoints can't line up with each other: one of the two has to be a line or a face.</p>
@@ -157,7 +158,7 @@ b.red, b.green, b.blue { font-weight: 600; }
 
 <h2 id="distribute">Distribute</h2>
 <ol>
-<li>Select three or more objects. Two are enough for an exact gap.</li>
+<li>Select three or more objects. Two are enough for an exact gap. You can also click them after the next step.</li>
 <li>Click <b>Distribute</b> and press <kbd>Tab</kbd> until the wheel shows the spacing you want.</li>
 <li>Click the <b class="red">red</b>, <b class="green">green</b> or <b class="blue">blue</b> part to space along that axis.</li>
 </ol>
@@ -199,7 +200,8 @@ b.red, b.green, b.blue { font-weight: 600; }
 <tr><td><kbd>Enter</kbd></td><td>Do what is highlighted on the wheel</td></tr>
 <tr><td>Click an object (wheel, Distribute)</td><td>Add it to the selection, or take it out</td></tr>
 <tr><td>Double-click a loose face (wheel, Distribute)</td><td>Take its whole shape</td></tr>
-<tr><td>Right-click</td><td>Every option by name, help and version</td></tr>
+<tr><td>Rest the mouse on a button under the wheel</td><td>Says what that button does</td></tr>
+<tr><td>Right-click</td><td>Every option by name, tips on or off, help and version</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>New reference, picked face, line or key object, then exit</td></tr>
 </table>
 
@@ -214,11 +216,14 @@ b.red, b.green, b.blue { font-weight: 600; }
 <tr><td>Extending it would bend the faces beside it</td><td>The face is split, or you clicked an edge of a solid. Erase the dividing line, or click the whole face.</td></tr>
 <tr><td>Its sides run almost along the reference</td><td>The sides would hardly ever meet it. Pick another reference.</td></tr>
 <tr><td>Select at least 2 (or 3) objects or loose shapes</td><td>Loose faces that touch count as one. Group one of them if you need two.</td></tr>
+<tr><td>That one is not parallel to the first</td><td>To space between two faces, they must face each other squarely, like opposite walls.</td></tr>
 <tr><td>The reference has changed. Click it again.</td><td>The reference moved or was rebuilt after you clicked it.</td></tr>
 <tr><td>An object is locked, or follows its stair, walls or ground</td><td>Unlock it, or move the object it follows.</td></tr>
 </table>
 <h3>Other things to know</h3>
 <ul>
+<li><b>The wheel is in the way:</b> drag its center somewhere else.</li>
+<li><b>Nothing seems to move:</b> look at the note under the wheel. "Already in place" means it was lined up before.</li>
 <li><b>No outline before the click:</b> with very large selections the preview is skipped to keep SketchUp quick. The click still works.</li>
 <li><b>Objects line up in the wrong place:</b> check that <b>Measure</b> is set to <b>Real edges</b>.</li>
 <li><b>Objects do not stay locked together</b> afterwards. SketchUp has no constraints for that.</li>
