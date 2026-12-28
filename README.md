@@ -22,6 +22,9 @@ New to it? A yellow note under the wheel always names the next step, such as "Cl
 object". Every step is one Undo, so feel free to try things. Turn the notes off with a
 right-click, **Show tips**.
 
+The wheel starts simple, with two ways to align and two ways to space. For everything below,
+right-click while a tool is on and choose **Show all options**.
+
 ![Four states of the wheel, each with a yellow note that names the next step](docs/images/wheel-tips.png)
 
 ## Align
@@ -82,15 +85,15 @@ sides run almost along the reference and would hardly ever meet it. Take care wh
 
 ### The wheel
 
-Press Tab over empty space to change what you align to: faces and lines, the whole
-selection, a picked face, a key object, or the axes origin. All but the first use the wheel.
+Press Tab over empty space to change what you align to. All but the first use the wheel.
+The last three, and the buttons under the wheel, need **Show all options**.
 
 ![The wheel with its segments: red for left, center and right, green for front, center and back, blue for bottom, middle and top](docs/images/wheel-diagram.png)
 
 | Align to | What stays put |
 |---|---|
-| Faces and lines | The face or line you click first |
-| Selection | The outer edges of everything selected |
+| Click to align | The face or line you click first |
+| Line up selected | The outer edges of everything selected |
 | Picked face | A face or level line you click once, for the whole selection |
 | Key object | One object you pick |
 | Axes origin | The origin of the drawing axes |
@@ -123,7 +126,8 @@ flowchart LR
 ## Distribute
 
 Select three or more objects (two are enough for an exact gap), pick a spacing with Tab,
-then click the red, green or blue part of the wheel.
+then click the red, green or blue part of the wheel. Low edges, centers and high edges need
+**Show all options**.
 
 ![Six rows of boxes: before, equal gaps, exact gap, low edges, centers and high edges](docs/images/distribute-diagram.png)
 
@@ -150,7 +154,7 @@ Objects only move in that one direction, so they are not pulled onto the line.
 
 ## Install
 
-1. Download [jnr_align_1.12.0.rbz](https://github.com/junaramaro/jnr-align-distribute/raw/main/dist/jnr_align_1.12.0.rbz).
+1. Download [jnr_align_1.13.0.rbz](https://github.com/junaramaro/jnr-align-distribute/raw/main/dist/jnr_align_1.13.0.rbz).
 2. In SketchUp, open **Extension Manager > Install Extension** and choose the file.
 3. Restart SketchUp and open **Extensions > JNR Align & Distribute**.
 
@@ -202,7 +206,7 @@ Other extensions can call Align or keep their objects from being moved. See
 In the Ruby Console:
 
 ```ruby
-JNR::AlignDistribute::Tests.run  # 255 checks, removes what it builds
+JNR::AlignDistribute::Tests.run  # removes what it builds
 ```
 
 Use a throwaway file for that, not a model you care about.

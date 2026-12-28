@@ -49,6 +49,7 @@ module JNR
         @finder = Faces.new
         @hot = @focus = @under = @grab = nil
         Settings['axes'] = 'model' if (Settings['axes'] == 'key' && !key_here?) || (Settings['axes'] == 'picked' && !Picked.axes)
+        Settings.settle
         started
         attach
         refresh
@@ -137,13 +138,24 @@ module JNR
       def tip_for(hot)
         case hot
         when nil then ''
-        when :hub then 'Click: next option. Drag: move the wheel. Right-click: all options'
+        when :hub then "Click: next option. Drag: move the wheel. Right-click: #{simple? ? 'more' : 'all'} options"
         else hot[0] == :pill ? pill_tips[hot[1]].to_s : ''
         end
       end
 
       def pill_tips
-        PILL_TIPS.values
+        simple? ? [] : PILL_TIPS.values
+      end
+
+      def simple?
+        Settings.simple?
+      end
+
+      # Simple keeps to what is needed most days. Everything else is a right-click away.
+      def show_all(all)
+        Settings['level'] = all ? 'all' : 'simple'
+        Settings.settle
+        choose(option)
       end
 
       READY = 'Point at a colored part to see a preview. Click it to do it.'.freeze
@@ -301,6 +313,7 @@ module JNR
         options.each { |value, label| check_item(menu, label, option == value) { choose(value) } }
         extra_menu(menu)
         menu.add_separator
+        check_item(menu, 'Show all options', !simple?) { show_all(simple?) }
         on = Settings['tips'] == 'on'
         check_item(menu, 'Show tips', on) { Settings['tips'] = on ? 'off' : 'on' }
         menu.add_item('Help') { AlignDistribute.help }
@@ -311,6 +324,7 @@ module JNR
       def extra_menu(menu)
         menu.add_separator
         first_menu(menu)
+        return if simple?
         menu.add_separator
         MEASURES.each do |value, label|
           check_item(menu, "Measure: #{label}", Settings['measure'] == value) { Settings['measure'] = value }
@@ -340,6 +354,10 @@ module JNR
         names = options.keys
         choose(names[(names.index(option).to_i + (back ? -1 : 1)) % names.length])
         say(warning)
+      end
+
+      def offered(options, name)
+        simple? ? options.select { |value, _| Settings::SIMPLE[name].include?(value) } : options
       end
 
       # Something worth knowing about the option just chosen.
@@ -531,6 +549,7 @@ module JNR
       end
 
       def pills
+        return [] if simple?
         ["Axes: #{AXES[Settings['axes']]}", "Measure: #{MEASURES[Settings['measure']]}"]
       end
 
@@ -547,7 +566,9 @@ module JNR
     class AlignTool < WheelTool
       prepend Careful
 
-      OPTIONS = { 'faces' => 'Faces and lines', 'selection' => 'Selection', 'plane' => 'Picked face', 'key' => 'Key object', 'origin' => 'Axes origin' }.freeze
+      OPTIONS = { 'faces' => 'Click to align', 'selection' => 'Line up selected', 'plane' => 'Picked face', 'key' => 'Key object', 'origin' => 'Axes origin' }.freeze
+      # Short enough for the center of the wheel.
+      NAMES = { 'faces' => ['Align to', 'Face or line'], 'selection' => ['Line up', 'Selected'], 'origin' => ['Align to', 'Origin'] }.freeze
       MOVES = { 'each' => 'Each object', 'together' => 'Together' }.freeze
       # Laid out so left is left, right is right, and bottom to top climbs.
       LAYOUT = [[0, 'lo'], [0, 'mid'], [0, 'hi'], [1, 'hi'], [1, 'mid'], [1, 'lo'], [2, 'lo'], [2, 'mid'], [2, 'hi']].freeze
@@ -557,7 +578,7 @@ module JNR
       end
 
       def options
-        OPTIONS
+        offered(OPTIONS, 'reference')
       end
 
       def option
@@ -657,7 +678,7 @@ module JNR
 
       # Clicking faces does not use the axes or how things are measured.
       def extra_menu(menu)
-        super unless faces?
+        super unless faces? || simple?
       end
 
       def faces?
@@ -667,7 +688,7 @@ module JNR
       def dress
         @wheel.face =
           if faces? && @faces.current then Wheel::Face.new(@faces.reference ? 'Line up' : 'Align to', @faces.current, 'Tab: next')
-          else Wheel::Face.new('Align to', faces? ? 'Face or line' : OPTIONS[option].sub('Axes origin', 'Origin'), 'Tab: more')
+          else Wheel::Face.new(*(NAMES[option] || ['Align to', OPTIONS[option]]), 'Tab: more')
           end
         @wheel.pills = faces? ? [] : pills
         @wheel.segments = faces? ? [] : segments
@@ -834,7 +855,7 @@ module JNR
           elsif option == 'key' then "Magenta outline is the key. #{selected_text}  |  Click a segment to align"
           else "#{option == 'origin' ? 'Axes show the origin' : 'Magenta box is the target'}. #{selected_text}  |  Click a segment to align"
           end
-        "Align to #{OPTIONS[option].downcase}: #{body}  |  Tab, Shift+Tab: change  |  Drag center: move wheel  |  Right-click: options  |  Esc: #{option == 'key' && key_here? ? 'new key' : plane? ? 'new face' : 'exit'}".sub(/Esc: .*\z/) { |t| axes_used? && Settings['axes'] == 'picked' ? 'Esc: new face for the axes' : t }
+        "#{OPTIONS[option]}: #{body}  |  Tab, Shift+Tab: change  |  Drag center: move wheel  |  Right-click: options  |  Esc: #{option == 'key' && key_here? ? 'new key' : plane? ? 'new face' : 'exit'}".sub(/Esc: .*\z/) { |t| axes_used? && Settings['axes'] == 'picked' ? 'Esc: new face for the axes' : t }
       end
     end
 
@@ -890,7 +911,7 @@ module JNR
       end
 
       def pills
-        ["Between: #{BETWEEN[between]}", *(spread? ? [super[1]] : super)]
+        ["Between: #{BETWEEN[between]}", *super.last(spread? ? 1 : 2)]
       end
 
       def cycle_pill(index)
@@ -900,7 +921,7 @@ module JNR
 
       def pill_tips
         ['What to space between: the outer objects, two faces such as walls, or the ends of a line. Click to change.',
-         *(spread? ? [PILL_TIPS[:measure]] : super)]
+         *super.last(spread? ? 1 : 2)]
       end
 
       def purpose
@@ -932,7 +953,7 @@ module JNR
       def first_menu(menu)
         BETWEEN.each { |value, label| check_item(menu, "Between: #{label}", between == value) { go_between(value) } }
         check_item(menu, between == 'line' ? 'Pick another line' : 'Pick other faces', false) { Picked.set_ends(between, []) } unless ends.empty?
-        return if spread?
+        return if spread? || simple?
         menu.add_separator
         super
       end
@@ -955,7 +976,7 @@ module JNR
       end
 
       def options
-        OPTIONS
+        offered(OPTIONS, 'spread')
       end
 
       def option

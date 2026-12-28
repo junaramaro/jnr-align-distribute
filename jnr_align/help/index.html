@@ -36,12 +36,13 @@ b.red, b.green, b.blue { font-weight: 600; }
 <nav>
 <a href="#start">Quick start</a>
 <a href="#faces">Align faces and lines</a>
-<a href="#loose">Exploded faces</a>
-<a href="#stairs">Stairs and railings</a>
-<a href="#wheel">The wheel</a>
+<a href="#selected">Line up what is selected</a>
 <a href="#distribute">Distribute</a>
 <a href="#keys">Keys and mouse</a>
 <a href="#trouble">When it says no</a>
+<a href="#more">More options</a>
+<a href="#loose">Exploded faces</a>
+<a href="#stairs">Stairs and railings</a>
 <a href="#shortcuts">Shortcuts</a>
 <a href="#update">Updating</a>
 </nav>
@@ -73,6 +74,119 @@ b.red, b.green, b.blue { font-weight: 600; }
 
 <h3>Objects at an angle</h3>
 <img src="align-angled.png" alt="A desk at an angle, with an outline showing it turned flush against a wall">
+
+<h2 id="selected">Line up what is selected</h2>
+<ol>
+<li>Click <b>Align</b>, then press <kbd>Tab</kbd> over empty space until the wheel says <b>Line up Selected</b>.</li>
+<li>Click two or more objects. A <b class="magenta">magenta</b> box goes around them.</li>
+<li>Point at a colored part, such as <b class="red">Left</b> or <b class="blue">Bottom</b>, to see the result. Click it to do it.</li>
+</ol>
+<img src="align-selection.png" alt="Three boxes inside the magenta selection box, with an orange outline of the result">
+
+<h2 id="distribute">Distribute</h2>
+<ol>
+<li>Select three or more objects. Two are enough for an exact gap. You can also click them after the next step.</li>
+<li>Click <b>Distribute</b> and press <kbd>Tab</kbd> until the wheel shows the spacing you want.</li>
+<li>Click the <b class="red">red</b>, <b class="green">green</b> or <b class="blue">blue</b> part to space along that axis.</li>
+</ol>
+<p>The outer two objects stay put. With an exact gap, only the first one does. Low edges, centers and high edges are under <a href="#more">More options</a>.</p>
+<img src="distribute-diagram.png" alt="Rows of boxes: before, equal gaps, exact gap, low edges, centers and high edges">
+<h3>Between two faces, or along a line</h3>
+<p>The <b>Between</b> button under the wheel changes what your objects are spread over. The wheel then has one ring instead of three parts, because there is only one direction.</p>
+<table>
+<tr><th>Between</th><th>What happens</th></tr>
+<tr><td>Outer objects</td><td>The ordinary way: the outer two stay, the rest go between them.</td></tr>
+<tr><td>Two faces</td><td>Click two parallel faces, such as two walls. With equal gaps, the space to each wall is the same as the space between objects. One object goes to the middle.</td></tr>
+<tr><td>Ends of a line</td><td>Click a line or edge, at any angle, even sloped. Objects are spread from one end to the other.</td></tr>
+</table>
+<ol>
+<li>Select your objects, click <b>Distribute</b>, then click <b>Between</b> until it says what you want.</li>
+<li>Click the two faces, or the line. They turn magenta.</li>
+<li>Click the ring. <kbd>Tab</kbd> still changes the spacing, and <kbd>Esc</kbd> lets you pick again.</li>
+</ol>
+<img src="distribute-between-faces.png" alt="Three cabinets between two walls outlined in magenta, and orange outlines with the same gap between them and to both walls">
+<img src="distribute-along-line.png" alt="A magenta line on the floor and four cabinets beside it, with orange outlines spread from one end of the line to the other">
+<ul>
+<li>Objects only move in that one direction. They are not pulled onto the line. Use <b>Align</b> for that.</li>
+<li>An exact gap keeps the row centered between two faces. On a line, the row starts at one end.</li>
+<li>A guide line without ends only gives the direction, so the outer two objects stay put.</li>
+<li>If a picked face or line moves or changes, you are asked for it again.</li>
+</ul>
+<h3>Typing a gap</h3>
+<p>Type a length such as <kbd>600mm</kbd> and press <kbd>Enter</kbd>, then click an axis or the ring. Type another length right after to adjust it. Zero makes objects touch, and a negative length overlaps them.</p>
+
+<h2 id="keys">Keys and mouse</h2>
+<table>
+<tr><th>Key or click</th><th>What it does</th></tr>
+<tr><td><kbd>Tab</kbd> over an object</td><td>Next face, line, center or endpoint (Click to align)</td></tr>
+<tr><td><kbd>Tab</kbd> over empty space</td><td>Next option on the wheel</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Back to the previous one, in both cases</td></tr>
+<tr><td>Click the center of the wheel</td><td>Next option</td></tr>
+<tr><td>Drag the center of the wheel</td><td>Move the wheel</td></tr>
+<tr><td><kbd>&rarr;</kbd> <kbd>&larr;</kbd> <kbd>&uarr;</kbd></td><td>Step through the <b class="red">red</b>, <b class="green">green</b> or <b class="blue">blue</b> parts</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Do what is highlighted on the wheel</td></tr>
+<tr><td>Click an object (wheel, Distribute)</td><td>Add it to the selection, or take it out</td></tr>
+<tr><td>Double-click a loose face (wheel, Distribute)</td><td>Take its whole shape</td></tr>
+<tr><td>Rest the mouse on a button under the wheel</td><td>Says what that button does</td></tr>
+<tr><td>Right-click</td><td>Every option by name, show all options, tips on or off, help and version</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>New reference, picked face, line or key object, then exit</td></tr>
+</table>
+
+<h2 id="trouble">When it says no</h2>
+<p>The message appears by the wheel, and anything it can't move stays where it was.</p>
+<table>
+<tr><th>Message</th><th>What to do</th></tr>
+<tr><td>It can not be made parallel to the reference without tilting it</td><td>Objects always stay upright. Rotate it yourself first, or pick another face with Tab.</td></tr>
+<tr><td>That is part of the reference object</td><td>Both clicks are on the same group. Open the group first to stretch its faces.</td></tr>
+<tr><td>That is outside the group you are editing</td><td>Close the group you have open.</td></tr>
+<tr><td>That would flatten the shape or turn it inside out</td><td>The face would pass the opposite side. Pick another reference, or select the whole shape and use the wheel.</td></tr>
+<tr><td>Extending it would bend the faces beside it</td><td>The face is split, or you clicked an edge of a solid. Erase the dividing line, or click the whole face.</td></tr>
+<tr><td>Its sides run almost along the reference</td><td>The sides would hardly ever meet it. Pick another reference.</td></tr>
+<tr><td>Select at least 2 (or 3) objects or loose shapes</td><td>Loose faces that touch count as one. Group one of them if you need two.</td></tr>
+<tr><td>That one is not parallel to the first</td><td>To space between two faces, they must face each other squarely, like opposite walls.</td></tr>
+<tr><td>The reference has changed. Click it again.</td><td>The reference moved or was rebuilt after you clicked it.</td></tr>
+<tr><td>An object is locked, or follows its stair, walls or ground</td><td>Unlock it, or move the object it follows.</td></tr>
+</table>
+<h3>Other things to know</h3>
+<ul>
+<li><b>The wheel is in the way:</b> drag its center somewhere else.</li>
+<li><b>Nothing seems to move:</b> look at the note under the wheel. "Already in place" means it was lined up before.</li>
+<li><b>No outline before the click:</b> with very large selections the preview is skipped to keep SketchUp quick. The click still works.</li>
+<li><b>Objects line up in the wrong place:</b> if you turned on all options, check that <b>Measure</b> is set to <b>Real edges</b>.</li>
+<li><b>Objects do not stay locked together</b> afterwards. SketchUp has no constraints for that.</li>
+</ul>
+
+<h2 id="more">More options</h2>
+<p>The wheel starts simple, with only what you need most days. For the rest, right-click while Align or Distribute is on and choose <b>Show all options</b>. SketchUp remembers your choice. Choose it again to go back to the simple wheel, which also puts the hidden options back to normal.</p>
+
+<h2 id="wheel">The full wheel</h2>
+<p>Press <kbd>Tab</kbd> over empty space, or click the center of the wheel, to change what you align to.</p>
+<table>
+<tr><th>Align to</th><th>What stays put</th></tr>
+<tr><td>Click to align</td><td>The face or line you click first</td></tr>
+<tr><td>Line up selected</td><td>The outer edges of everything selected</td></tr>
+<tr><td>Picked face</td><td>A face or level line you click once. Everything selected lines up with it.</td></tr>
+<tr><td>Key object</td><td>One object you pick. It turns magenta.</td></tr>
+<tr><td>Axes origin</td><td>The origin of the drawing axes</td></tr>
+</table>
+<p>For the others, select your objects and click a part of the wheel. Point at a part first to see the result.</p>
+<img src="wheel-diagram.png" alt="The wheel: red for left, center and right, green for front, center and back, blue for bottom, middle and top. Below it are the Axes and Measure buttons.">
+
+<h3>A whole selection to one face</h3>
+<ol>
+<li>Select your objects and press <kbd>Tab</kbd> over empty space until the wheel says <b>Picked face</b>.</li>
+<li>Click the wall, floor or line. It turns magenta.</li>
+<li>Click <b>Near side</b> on the wheel, and your objects touch the face. <b>Center</b> puts their middle on it, and <b>Far side</b> takes them past it until their other side is level with it.</li>
+</ol>
+<img src="align-picked-face.png" alt="Three cabinets in front of a wall outlined in magenta, and orange outlines showing each of them against it">
+<p>The button under the wheel sets how they move. <b>Each object</b> brings every one up to the face. <b>Together</b> moves them as one block and keeps their spacing. Objects are not turned: to turn one, use <b>Click to align</b>.</p>
+
+<h3>The two buttons under the wheel</h3>
+<ul>
+<li><b>Axes</b> sets which way is left, front and up: the drawing axes, the world, the key object, or a <b>picked face</b> or line. For an angled wall, choose <b>Picked face</b> and click the wall: red then runs along it and green goes through it. This works for Distribute too.</li>
+<li><b>Measure</b> sets what is lined up: the real edges of an object, or its own origin. Use <b>Real edges</b> unless you have a reason not to.</li>
+</ul>
+<img src="distribute-picked-axes.png" alt="Red, green and blue axes on an angled wall, and four cabinets along it with an outline showing equal gaps">
 
 <h2 id="loose">Exploded (loose) faces</h2>
 <p>All commands work on loose faces and lines. Loose pieces that touch count as one object.</p>
@@ -124,109 +238,6 @@ b.red, b.green, b.blue { font-weight: 600; }
 <li>The <b>top</b> of a stair is the floor it leads to, one riser above its last step.</li>
 <li>A ramp gets its length from its slope, so change its height or its type instead.</li>
 <li>After you change one part of a stair, more clicks keep changing that stair until you press <kbd>Esc</kbd>.</li>
-</ul>
-
-<h2 id="wheel">The wheel</h2>
-<p>Press <kbd>Tab</kbd> over empty space, or click the center of the wheel, to change what you align to.</p>
-<table>
-<tr><th>Align to</th><th>What stays put</th></tr>
-<tr><td>Faces and lines</td><td>The face or line you click first</td></tr>
-<tr><td>Selection</td><td>The outer edges of everything selected</td></tr>
-<tr><td>Picked face</td><td>A face or level line you click once. Everything selected lines up with it.</td></tr>
-<tr><td>Key object</td><td>One object you pick. It turns magenta.</td></tr>
-<tr><td>Axes origin</td><td>The origin of the drawing axes</td></tr>
-</table>
-<p>For the others, select your objects and click a part of the wheel. Point at a part first to see the result.</p>
-<img src="wheel-diagram.png" alt="The wheel: red for left, center and right, green for front, center and back, blue for bottom, middle and top. Below it are the Axes and Measure buttons.">
-<img src="align-selection.png" alt="Three boxes inside the magenta selection box, with an orange outline of the result">
-
-<h3>A whole selection to one face</h3>
-<ol>
-<li>Select your objects and press <kbd>Tab</kbd> over empty space until the wheel says <b>Picked face</b>.</li>
-<li>Click the wall, floor or line. It turns magenta.</li>
-<li>Click <b>Near side</b> on the wheel, and your objects touch the face. <b>Center</b> puts their middle on it, and <b>Far side</b> takes them past it until their other side is level with it.</li>
-</ol>
-<img src="align-picked-face.png" alt="Three cabinets in front of a wall outlined in magenta, and orange outlines showing each of them against it">
-<p>The button under the wheel sets how they move. <b>Each object</b> brings every one up to the face. <b>Together</b> moves them as one block and keeps their spacing. Objects are not turned: to turn one, use <b>Faces and lines</b>.</p>
-
-<h3>The two buttons under the wheel</h3>
-<ul>
-<li><b>Axes</b> sets which way is left, front and up: the drawing axes, the world, the key object, or a <b>picked face</b> or line. For an angled wall, choose <b>Picked face</b> and click the wall: red then runs along it and green goes through it. This works for Distribute too.</li>
-<li><b>Measure</b> sets what is lined up: the real edges of an object, or its own origin. Use <b>Real edges</b> unless you have a reason not to.</li>
-</ul>
-<img src="distribute-picked-axes.png" alt="Red, green and blue axes on an angled wall, and four cabinets along it with an outline showing equal gaps">
-
-<h2 id="distribute">Distribute</h2>
-<ol>
-<li>Select three or more objects. Two are enough for an exact gap. You can also click them after the next step.</li>
-<li>Click <b>Distribute</b> and press <kbd>Tab</kbd> until the wheel shows the spacing you want.</li>
-<li>Click the <b class="red">red</b>, <b class="green">green</b> or <b class="blue">blue</b> part to space along that axis.</li>
-</ol>
-<p>The outer two objects stay put. With an exact gap, only the first one does.</p>
-<img src="distribute-diagram.png" alt="Rows of boxes: before, equal gaps, exact gap, low edges, centers and high edges">
-<h3>Between two faces, or along a line</h3>
-<p>The <b>Between</b> button under the wheel changes what your objects are spread over. The wheel then has one ring instead of three parts, because there is only one direction.</p>
-<table>
-<tr><th>Between</th><th>What happens</th></tr>
-<tr><td>Outer objects</td><td>The ordinary way: the outer two stay, the rest go between them.</td></tr>
-<tr><td>Two faces</td><td>Click two parallel faces, such as two walls. With equal gaps, the space to each wall is the same as the space between objects. One object goes to the middle.</td></tr>
-<tr><td>Ends of a line</td><td>Click a line or edge, at any angle, even sloped. Objects are spread from one end to the other.</td></tr>
-</table>
-<ol>
-<li>Select your objects, click <b>Distribute</b>, then click <b>Between</b> until it says what you want.</li>
-<li>Click the two faces, or the line. They turn magenta.</li>
-<li>Click the ring. <kbd>Tab</kbd> still changes the spacing, and <kbd>Esc</kbd> lets you pick again.</li>
-</ol>
-<img src="distribute-between-faces.png" alt="Three cabinets between two walls outlined in magenta, and orange outlines with the same gap between them and to both walls">
-<img src="distribute-along-line.png" alt="A magenta line on the floor and four cabinets beside it, with orange outlines spread from one end of the line to the other">
-<ul>
-<li>Objects only move in that one direction. They are not pulled onto the line. Use <b>Align</b> for that.</li>
-<li>An exact gap keeps the row centered between two faces. On a line, the row starts at one end.</li>
-<li>A guide line without ends only gives the direction, so the outer two objects stay put.</li>
-<li>If a picked face or line moves or changes, you are asked for it again.</li>
-</ul>
-<h3>Typing a gap</h3>
-<p>Type a length such as <kbd>600mm</kbd> and press <kbd>Enter</kbd>, then click an axis or the ring. Type another length right after to adjust it. Zero makes objects touch, and a negative length overlaps them.</p>
-
-<h2 id="keys">Keys and mouse</h2>
-<table>
-<tr><th>Key or click</th><th>What it does</th></tr>
-<tr><td><kbd>Tab</kbd> over an object</td><td>Next face, line, center or endpoint (Faces and lines)</td></tr>
-<tr><td><kbd>Tab</kbd> over empty space</td><td>Next option on the wheel</td></tr>
-<tr><td><kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Back to the previous one, in both cases</td></tr>
-<tr><td>Click the center of the wheel</td><td>Next option</td></tr>
-<tr><td>Drag the center of the wheel</td><td>Move the wheel</td></tr>
-<tr><td><kbd>&rarr;</kbd> <kbd>&larr;</kbd> <kbd>&uarr;</kbd></td><td>Step through the <b class="red">red</b>, <b class="green">green</b> or <b class="blue">blue</b> parts</td></tr>
-<tr><td><kbd>Enter</kbd></td><td>Do what is highlighted on the wheel</td></tr>
-<tr><td>Click an object (wheel, Distribute)</td><td>Add it to the selection, or take it out</td></tr>
-<tr><td>Double-click a loose face (wheel, Distribute)</td><td>Take its whole shape</td></tr>
-<tr><td>Rest the mouse on a button under the wheel</td><td>Says what that button does</td></tr>
-<tr><td>Right-click</td><td>Every option by name, tips on or off, help and version</td></tr>
-<tr><td><kbd>Esc</kbd></td><td>New reference, picked face, line or key object, then exit</td></tr>
-</table>
-
-<h2 id="trouble">When it says no</h2>
-<p>The message appears by the wheel, and anything it can't move stays where it was.</p>
-<table>
-<tr><th>Message</th><th>What to do</th></tr>
-<tr><td>It can not be made parallel to the reference without tilting it</td><td>Objects always stay upright. Rotate it yourself first, or pick another face with Tab.</td></tr>
-<tr><td>That is part of the reference object</td><td>Both clicks are on the same group. Open the group first to stretch its faces.</td></tr>
-<tr><td>That is outside the group you are editing</td><td>Close the group you have open.</td></tr>
-<tr><td>That would flatten the shape or turn it inside out</td><td>The face would pass the opposite side. Pick another reference, or select the whole shape and use the wheel.</td></tr>
-<tr><td>Extending it would bend the faces beside it</td><td>The face is split, or you clicked an edge of a solid. Erase the dividing line, or click the whole face.</td></tr>
-<tr><td>Its sides run almost along the reference</td><td>The sides would hardly ever meet it. Pick another reference.</td></tr>
-<tr><td>Select at least 2 (or 3) objects or loose shapes</td><td>Loose faces that touch count as one. Group one of them if you need two.</td></tr>
-<tr><td>That one is not parallel to the first</td><td>To space between two faces, they must face each other squarely, like opposite walls.</td></tr>
-<tr><td>The reference has changed. Click it again.</td><td>The reference moved or was rebuilt after you clicked it.</td></tr>
-<tr><td>An object is locked, or follows its stair, walls or ground</td><td>Unlock it, or move the object it follows.</td></tr>
-</table>
-<h3>Other things to know</h3>
-<ul>
-<li><b>The wheel is in the way:</b> drag its center somewhere else.</li>
-<li><b>Nothing seems to move:</b> look at the note under the wheel. "Already in place" means it was lined up before.</li>
-<li><b>No outline before the click:</b> with very large selections the preview is skipped to keep SketchUp quick. The click still works.</li>
-<li><b>Objects line up in the wrong place:</b> check that <b>Measure</b> is set to <b>Real edges</b>.</li>
-<li><b>Objects do not stay locked together</b> afterwards. SketchUp has no constraints for that.</li>
 </ul>
 
 <h2 id="shortcuts">Your own shortcuts</h2>

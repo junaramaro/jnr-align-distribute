@@ -18,6 +18,7 @@ module JNR
         selected = model.selection.to_a
         model.start_operation('Align self-test', true)
         begin
+          Settings['level'] = 'all'
           numbers
           geometry(model)
         rescue StandardError => e
@@ -163,6 +164,7 @@ module JNR
         picked(model)
         spreading(model)
         guidance(model)
+        simple(model)
         partners(model)
         tools(model, d, e, f)
       end
@@ -1142,6 +1144,67 @@ module JNR
         view.camera = camera
         Wheel.place = place
         (blocks || []).each { |e| e.erase! if e.valid? }
+      end
+
+      # The simple wheel, and that it never acts on something it does not show.
+      def simple(model)
+        view = model.active_view
+        three = [0, 60, 200].map { |x| box(model.active_entities, 60_000 + x, 0, 0, 10) }
+        { 'reference' => 'key', 'spread' => 'hi', 'axes' => 'world', 'measure' => 'origin', 'move' => 'together' }.each { |k, v| Settings[k] = v }
+        Settings['between'] = 'outer'
+        Settings['level'] = 'simple'
+        tool = AlignTool.new
+        tool.activate
+        check('hidden settings go back to normal', Settings::SIMPLE.keys.map { |k| Settings[k] }, %w[faces gaps model geometry each])
+        wheel = tool.instance_variable_get(:@wheel)
+        check('simple Align has two options and no buttons', [tool.options.keys.length, wheel.pills.length, tool.pill_tips.length], [2, 0, 0])
+        tool.cycle
+        tool.refresh
+        check('Tab goes to the other', [tool.option, wheel.segments.length, wheel.pills.length], ['selection', 9, 0])
+        check('and it reads well', wheel.face.to_a.first(2), ['Line up', 'Selected'])
+        tool.cycle
+        check('and back', tool.option, 'faces')
+        use(model, *three)
+        tool.choose('selection')
+        tool.refresh
+        tool.aim(0)
+        check('simple Align still shows a preview', tool.preview.length, 2)
+        tool.draw(view)
+        menu = []
+        fake = Object.new
+        fake.define_singleton_method(:add_item) { |label, &block| menu << [label, block]; label }
+        fake.define_singleton_method(:add_separator) { menu << ['-', nil] }
+        fake.define_singleton_method(:set_validation_proc) { |_item, &_block| nil }
+        tool.getMenu(fake)
+        check('short right-click menu', menu.map(&:first).reject { |l| l == '-' || l.start_with?('About') }, ['Click to align', 'Line up selected', 'Show all options', 'Show tips', 'Help', 'Exit'])
+        menu.assoc('Show all options')[1].call
+        check('Show all options brings them back', [tool.options.keys.length, wheel.pills.length], [5, 2])
+        tool.choose('key')
+        tool.show_all(false)
+        tool.refresh
+        check('and leaves nothing hidden switched on', [tool.option, wheel.pills.length], ['faces', 0])
+        tool.deactivate(view)
+        tool = DistributeTool.new
+        tool.activate
+        wheel = tool.instance_variable_get(:@wheel)
+        check('simple Distribute has two options and one button', [tool.options.keys, wheel.pills.length, tool.pill_tips.length], [%w[gaps exact], 1, 1])
+        tool.aim(0)
+        check('with a preview', tool.preview.length, 1)
+        tool.cycle_pill(0)
+        tool.refresh
+        check('two faces from the simple wheel', [Settings['between'], tool.picking, wheel.pills.length], ['faces', :ends, 1])
+        2.times { tool.cycle_pill(0) }
+        tool.refresh
+        check('and round again to the outer ones', [Settings['between'], wheel.pills.length], ['outer', 1])
+        tool.onUserText('5', view)
+        check('typing a gap works', [tool.option, Settings['gap'].round(3) != 0], ['exact', true])
+        menu.clear
+        tool.getMenu(fake)
+        check('no hidden choice in the menu', menu.map(&:first).none? { |l| l.start_with?('Axes', 'Measure', 'Low', 'High') }, true)
+        check('other extensions get the ordinary settings', JNR::AlignDistribute.distribute(three, axis: :red, commit: false)[:ok], true)
+      ensure
+        tool.deactivate(view) if tool
+        Settings['level'] = 'all'
       end
 
       # The words under the wheel always name the next step.

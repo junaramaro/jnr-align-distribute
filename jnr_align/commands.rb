@@ -5,11 +5,24 @@ module JNR
     # Options shared by the tools and the menu commands, kept between sessions.
     module Settings
       SECTION = 'JNR_AlignDistribute'.freeze
-      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0, 'move' => 'each', 'between' => 'outer', 'tips' => 'on' }.freeze
+      DEFAULTS = { 'reference' => 'faces', 'spread' => 'gaps', 'axes' => 'model', 'measure' => 'geometry', 'gap' => 0.0, 'move' => 'each', 'between' => 'outer', 'tips' => 'on', 'level' => 'simple' }.freeze
       CHOICES = { 'reference' => %w[faces selection plane key origin], 'spread' => %w[gaps exact lo mid hi],
                   'axes' => %w[model world key picked],
                   'measure' => %w[geometry origin], 'move' => %w[each together],
-                  'between' => %w[outer faces line], 'tips' => %w[on off] }.freeze
+                  'between' => %w[outer faces line], 'tips' => %w[on off], 'level' => %w[simple all] }.freeze
+      # What the simple wheel offers. The first of each is the ordinary one.
+      SIMPLE = { 'reference' => %w[faces selection], 'spread' => %w[gaps exact], 'axes' => %w[model],
+                 'measure' => %w[geometry], 'move' => %w[each] }.freeze
+
+      def self.simple?
+        self['level'] == 'simple'
+      end
+
+      # The simple wheel must not act on a setting that it does not show.
+      def self.settle
+        return unless simple?
+        SIMPLE.each { |name, offered| self[name] = offered.first unless offered.include?(self[name]) }
+      end
 
       def self.[](name)
         (@values ||= {}).key?(name) ? @values[name] : @values[name] = stored(name)
